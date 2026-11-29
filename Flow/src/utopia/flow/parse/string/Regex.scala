@@ -257,6 +257,10 @@ object Regex
 		 */
 		def matches = apply { _.group() }
 		/**
+		 * @return An iterator that yields all regex match values from the input, including the matched ranges
+		 */
+		def matchedRanges = apply { m => (m.group(), m.start() until m.end()) }
+		/**
 		 * @return An iterator that yields all indices where a regular expression match either starts or ends
 		 */
 		def breaks = apply { m => Pair(m.start(), m.end()) }.flatten
@@ -720,6 +724,12 @@ case class Regex(string: String) extends MaybeEmpty[Regex]
 	  * @return An iterator that returns pattern match ranges within that string
 	  */
 	def rangesIteratorIn(str: String): Iterator[Range] = iterate(str).ranges
+	/**
+	 * @param str A string
+	 * @return An iterator that yields pattern matches from the specified string.
+	 *         Also includes the matched ranges.
+	 */
+	def matchedRangesIteratorIn(str: String): Iterator[(String, Range)] = iterate(str).matchedRanges
 	/**
 	  * @param str A string
 	  * @return An iterator that returns match start indices (inclusive) within that string

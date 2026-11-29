@@ -176,6 +176,7 @@
     - Added `.whitespaceOrNewline`, which matches the previous `.whiteSpace`
     - Added `.slash`
   - Class
+    - Added `.matchedRangesIteratorIn(String)`
     - Added `.countMatchesIn(String)`
     - Added `.mapMatchesIn(String)(...)`
 - **Sign** (object)
