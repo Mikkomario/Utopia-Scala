@@ -36,6 +36,17 @@ trait AuthContext[+A] extends RequestContext[A]
 	implicit def exc: ExecutionContext
 	
 	
+	// COMPUTED -----------------------
+	
+	/**
+	 * @param token Implicit authorization token used
+	 * @return Access to IDs of the scopes that are directly accessible using the specified token type.
+	 *         Doesn't include indirectly granted scope IDs.
+	 */
+	def directlyAccessibleScopeIds(implicit token: TokenIdRefs) =
+		AccessTokenScopes.ofToken(token.id).usable.scopeIds
+	
+	
 	// OTHER    -----------------------
 	
 	/**
@@ -232,9 +243,7 @@ trait AuthContext[+A] extends RequestContext[A]
 		if (scopes.isEmpty)
 			None
 		// Case: Certain scopes are required => Makes sure the auth token has those
-		else {
-			val accessibleScopeIds = AccessTokenScopes.ofToken(token.id).usable.scopeIds.toSet
-			scopes.notContainedWithin(accessibleScopeIds).notEmpty
-		}
+		else
+			scopes.notContainedWithin(directlyAccessibleScopeIds.toSet).notEmpty
 	}
 }
