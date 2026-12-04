@@ -28,6 +28,8 @@
 - **ChatLike** no longer contains any attributes; 
   The definitions were kept, but the implementations were moved to **AbstractChat** instead.
 - Vast AI process classes now require implicit **Scheduler** access
+- Usable states in **VastAiVllmProcessorStatus**, **VastAiServiceState**, and **InstanceState** 
+  are now of type **UncertainBoolean**
 - Returned Vast AI process status models are now named using camel case
 ### Deprecations
 - Renamed various traits and models to be more general:
@@ -59,6 +61,7 @@
 ### Other changes
 - Built with Scala v2.13.18 and JDK 21
 - **StatelessBufferedReplyGeneratorLike** now supports request-deprecation
+- **LiveInstance** now cuts the loading process if the instance stays too long in an uncertain state
 - Added multiple new `.toModel` implementations and model parsing functions
 - Model-parsing now supports camel-case
 - **SshExecutor**'s `.sshBase` is now public

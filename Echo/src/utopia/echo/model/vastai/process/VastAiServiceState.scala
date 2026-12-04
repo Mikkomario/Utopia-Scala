@@ -1,12 +1,12 @@
 package utopia.echo.model.vastai.process
 
 import utopia.echo.model.vastai.instance.InstanceState.{Active, Loading}
-import utopia.echo.model.vastai.instance.offer.Offer
 import utopia.echo.model.vastai.instance.{BasicInstanceInfo, InstanceState, VastAiInstance}
 import utopia.echo.model.vastai.process.VastAiServiceState.VastAiServicePhase
 import utopia.echo.model.vastai.process.VastAiServiceState.VastAiServicePhase.{InstanceAcquisition, Serving, Setup, Stopping}
 import utopia.flow.operator.ordering.SelfComparable
 import utopia.flow.util.StringExtensions._
+import utopia.flow.util.UncertainBoolean
 
 /**
  * An enumeration for different states of a service-hosting Vast AI process
@@ -25,7 +25,7 @@ sealed trait VastAiServiceState
 	/**
 	 * @return Whether the service may be used in this state
 	 */
-	def isUsable: Boolean
+	def isUsable: UncertainBoolean
 	
 	/**
 	 * @return The latest instance state, if an instance is available
@@ -122,7 +122,7 @@ object VastAiServiceState
 			
 			override val name: String = "not started"
 			override val index: Int = 0
-			override val isUsable: Boolean = false
+			override val isUsable: UncertainBoolean = false
 			override val availableInstance: Option[VastAiInstance] = None
 			override val expectedInstanceState: Option[InstanceState] = None
 			
@@ -189,7 +189,7 @@ object VastAiServiceState
 	case object SelectingOffer extends VastAiServiceState
 	{
 		override val phase: VastAiServicePhase = InstanceAcquisition
-		override val isUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
 		override val availableInstance: Option[VastAiInstance] = None
 		
 		override def toString = "selecting offer"
@@ -205,7 +205,7 @@ object VastAiServiceState
 	case class AcquiringInstance(instanceInfo: BasicInstanceInfo) extends VastAiServiceState
 	{
 		override val phase: VastAiServicePhase = InstanceAcquisition
-		override val isUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
 		override val availableInstance: Option[VastAiInstance] = None
 		
 		override def toString = "acquiring instance"
@@ -224,7 +224,7 @@ object VastAiServiceState
 	case class InstanceLoading(instance: VastAiInstance) extends VastAiServiceState
 	{
 		override val phase: VastAiServicePhase = InstanceAcquisition
-		override val isUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
 		
 		override def availableInstance: Option[VastAiInstance] = Some(instance)
 		
@@ -246,7 +246,7 @@ object VastAiServiceState
 		// ATTRIBUTES   ---------------------
 		
 		override val phase: VastAiServicePhase = Setup
-		override val isUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
 		
 		
 		// IMPLEMENTED  ----------------------
@@ -265,11 +265,11 @@ object VastAiServiceState
 	{
 		override val phase: VastAiServicePhase = Serving
 		
-		override def isUsable: Boolean = instance.status.instanceIsUsable
+		override def isUsable: UncertainBoolean = instance.status.instanceIsUsable
 		override def availableInstance: Option[VastAiInstance] = Some(instance)
 		
 		override def toString = s"hosting ${
-			Some(instance.status).filterNot { _.instanceIsUsable }.mkString.prependIfNotEmpty(": ") }"
+			Some(instance.status).filter { _.instanceIsUsable.mayBeFalse }.mkString.prependIfNotEmpty(": ") }"
 		
 		override def atInstanceState(instance: VastAiInstance): VastAiServiceState = copy(instance = instance)
 	}
@@ -286,7 +286,7 @@ object VastAiServiceState
 		// ATTRIBUTES   ----------------------
 		
 		override val phase: VastAiServicePhase = Stopping
-		override val isUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
 		
 		
 		// IMPLEMENTED  ----------------------
@@ -316,7 +316,7 @@ object VastAiServiceState
 		extends VastAiServiceState
 	{
 		override val phase: VastAiServicePhase = Stopping
-		override val isUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
 		override val availableInstance: Option[VastAiInstance] = if (destroying) None else instance
 		
 		override def toString = s"${ if (destroying) "destroying" else "stopping" }: $apiStatus"
@@ -337,7 +337,7 @@ object VastAiServiceState
 		extends VastAiServiceState
 	{
 		override val phase: VastAiServicePhase = VastAiServicePhase.Stopped
-		override val isUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
 		override val availableInstance: Option[VastAiInstance] = if (destroyed) None else instance
 		
 		override def toString = s"stopped: $apiStatus => $finalInstanceProcessState"

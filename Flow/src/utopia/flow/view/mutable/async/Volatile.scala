@@ -2,9 +2,12 @@ package utopia.flow.view.mutable.async
 
 import utopia.flow.collection.immutable.Empty
 import utopia.flow.operator.Identity
-import utopia.flow.util.logging.Logger
+import utopia.flow.util.logging.{Logger, SysErrLogger}
+import utopia.flow.util.result.TryExtensions._
 import utopia.flow.view.mutable.{Pointer, PointerFactory}
 import utopia.flow.view.template.SynchronizedView
+
+import scala.util.Try
 
 object Volatile extends PointerFactory[Volatile]
 {
@@ -47,6 +50,9 @@ object Volatile extends PointerFactory[Volatile]
     {
         // ATTRIBUTES   -----------
         
+        // Uses a fixed logger since assign can't generate after-effects and therefore there's nothing to log
+        override implicit val listenerLogger: Logger = SysErrLogger
+        
         @volatile private var _value: A = initialValue
         
         
@@ -70,6 +76,11 @@ object Volatile extends PointerFactory[Volatile]
 trait Volatile[A] extends Pointer[A] with SynchronizedView[A]
 {
     // ABSTRACT --------------------
+    
+    /**
+     * @return Logging interface used for handling errors thrown by this pointer's listeners / generated after-effects.
+     */
+    implicit def listenerLogger: Logger
     
     /**
       * Changes the current value of this container.
@@ -113,7 +124,9 @@ trait Volatile[A] extends Pointer[A] with SynchronizedView[A]
             result -> afterEffects
         }
         // Performs the after-effects, if queued
-        effects.foreach { _() }
+        effects.foreach { effect =>
+            Try { effect() }.logWithMessage("Failure while processing a change's after-effect")
+        }
         result
     }
     

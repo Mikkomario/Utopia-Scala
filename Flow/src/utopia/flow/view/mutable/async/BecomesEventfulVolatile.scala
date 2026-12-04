@@ -1,11 +1,12 @@
 package utopia.flow.view.mutable.async
 
 import utopia.flow.collection.CollectionExtensions._
-import utopia.flow.collection.immutable.Empty
-import utopia.flow.util.logging.Logger
+import utopia.flow.collection.immutable.{Empty, Single}
+import utopia.flow.util.logging.{Logger, SysErrLogger}
 import utopia.flow.view.immutable.caching.Lazy
 import utopia.flow.view.mutable.LoggingPointerFactory
 import utopia.flow.view.mutable.eventful.BecomesEventfulPointer
+import utopia.flow.view.template.eventful.Changing
 
 object BecomesEventfulVolatile extends LoggingPointerFactory[BecomesEventfulVolatile]
 {
@@ -56,6 +57,13 @@ object BecomesEventfulVolatile extends LoggingPointerFactory[BecomesEventfulVola
 		
 		override def eventful: EventfulVolatile[A] = lazyEventful.value
 		
+		// Refers to the wrapped pointer's logger.
+		// While there's no wrapped pointer, there's also no need for a logger.
+		override implicit def listenerLogger: Logger = lazyEventful.current match {
+			case Some(p) => p.listenerLogger
+			case None => SysErrLogger
+		}
+		
 		override def mutate[B](mutate: A => (B, A)): B = lazyEventful.current match {
 			case Some(p) => p.mutate(mutate)
 			case None => super.mutate(mutate)
@@ -71,8 +79,16 @@ object BecomesEventfulVolatile extends LoggingPointerFactory[BecomesEventfulVola
 		}
 		
 		override protected def assign(oldValue: A, newValue: A): Seq[() => Unit] = lazyEventful.current match {
+			// Case: In eventful mode
+			// => Updates the wrapped pointer's value.
+			//	  Handles the generated after-effects / change events, if needed, outside this function
+			//	  (since here we're in a synchronized block).
 			case Some(p) =>
-				p.setAndQueueEvent(newValue).iterator.map[() => Unit] { e => { () => e.trigger() } }.toOptimizedSeq
+				p.setAndQueueEvent(newValue).nonEmptyCollection match {
+					case Some(effects) => Single({ () => Changing.handleEffects(effects)(p.listenerLogger) })
+					case None => Empty
+				}
+			// Case: Uneventful mode => Simply updates the directly managed value
 			case None =>
 				_value = Some(newValue)
 				Empty

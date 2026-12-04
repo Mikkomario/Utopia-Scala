@@ -8,15 +8,15 @@ import utopia.echo.model.vastai.instance.InstanceState.Stopped
 import utopia.echo.model.vastai.instance.{LiveInstance, VastAiInstance}
 import utopia.echo.model.vastai.process.VastAiProcessState
 import utopia.echo.model.vastai.process.VastAiProcessState._
+import utopia.echo.model.vastai.settings.VastAiProcessSettings
+import utopia.echo.model.vastai.settings.VastAiProcessSettings.VastAiProcessSettingsWrapper
 import utopia.flow.async.AsyncExtensions._
 import utopia.flow.async.context.Scheduler
 import utopia.flow.async.process.ShutdownReaction.SkipDelay
 import utopia.flow.async.process.{Delay, Process}
 import utopia.flow.event.listener.ChangeListener
 import utopia.flow.event.model.ChangeResponse.{Continue, Detach}
-import utopia.flow.parse.file.KeptOpenWriter
-import utopia.flow.time.TimeExtensions._
-import utopia.flow.time.{Duration, Now}
+import utopia.flow.time.Now
 import utopia.flow.util.logging.Logger
 import utopia.flow.util.result.TryExtensions._
 import utopia.flow.view.immutable.View
@@ -26,49 +26,86 @@ import utopia.flow.view.mutable.eventful.{AssignableOnce, LockableFlag}
 import utopia.flow.view.template.eventful.{Changing, Flag}
 
 import scala.concurrent.{ExecutionContext, Future, Promise}
+import scala.language.implicitConversions
 import scala.util.{Failure, Success, Try}
 
 object VastAiProcess
 {
+	// ATTRIBUTES   ------------------------
+	
 	/**
-	 * Creates a new process for managing Vast AI.
-	 * Note: This process is not started automatically.
-	 * @param statusUpdateInterval Interval between instance pointer / instance state updates.
-	 *                             Default = 10 seconds.
-	 * @param maxConsecutiveStatusCheckFailures Maximum number of consecutive GET instance request failures,
-	 *                                          the instance is automatically destroyed.
-	 *                                          Default = None = No limit on request failures.
-	 * @param debugLogger Logging implementation for performing debug logging (optional)
-	 * @param acquireInstance A function called when this process starts.
-	 *                        Accepts a flag that is set to true if stop() is called for this process.
-	 *                        Acquires an instance (ID) to use.
-	 *                        May yield a failure, in which case this process terminates in state [[Failed]].
-	 * @param shouldDestroy A function that determines whether a live instance should be destroyed.
-	 *                      Should yield false in situations where the instance should only be stopped instead.
-	 *                      Notice that stopped instances still incur costs.
-	 *                      Default = always yield true = always destroy.
-	 * @param exc Implicit execution context
-	 * @param scheduler Implicit scheduler for timed events
-	 * @param log Implicit logging implementation
-	 * @param client Implicit Vast AI client interface
-	 * @return A new process
+	 * A factory for constructing new processes. Applies the default settings.
 	 */
-	def apply(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveStatusCheckFailures: Option[Int] = None,
-	          debugLogger: Option[KeptOpenWriter] = None)
-	         (acquireInstance: Flag => Future[Try[Int]])(shouldDestroy: VastAiInstance => Boolean = { _ => true })
-	         (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger, client: VastAiApiClient) =
-		new VastAiProcess(statusUpdateInterval, maxConsecutiveStatusCheckFailures, debugLogger)(acquireInstance)(
-			shouldDestroy)
+	val factory = VastAiProcessFactory()
+	
+	
+	// IMPLICIT ----------------------------
+	
+	implicit def objectAsFactory(o: VastAiProcess.type): VastAiProcessFactory = o.factory
+			
+	
+	// NESTED   ---------------------------
+	
+	case class VastAiProcessFactory(settings: VastAiProcessSettings = VastAiProcessSettings.default,
+	                                shouldDestroy: VastAiInstance => Boolean = { _ => true },
+	                                startImmediately: Boolean = false)
+		extends VastAiProcessSettingsWrapper[VastAiProcessFactory]
+	{
+		// COMPUTED -----------------------
+		
+		/**
+		 * @return A copy of this factory that starts created processes immediately
+		 */
+		def started = copy(startImmediately = true)
+		
+		
+		// IMPLEMENTED  -------------------
+		
+		override def processSettings: VastAiProcessSettings = settings
+		override def withSettings(settings: VastAiProcessSettings): VastAiProcessFactory = copy(settings = settings)
+		
+		
+		// OTHER    -----------------------
+		
+		/**
+		 * Determines the logic for whether rented instances should be destroyed or stopped
+		 * @param shouldDestroy A function that receives an instance state at the time of termination and yields
+		 *                      whether that instance should be destroyed.
+		 *                      If yields false, the instance will be stopped instead.
+		 *                      Notice that stopped instances still incur costs.
+		 * @return A copy of this factory applying the specified destruction logic.
+		 */
+		def withDestructionLogic(shouldDestroy: VastAiInstance => Boolean): VastAiProcessFactory =
+			copy(shouldDestroy = shouldDestroy)
+		
+		/**
+		 * Creates a new Vast AI process (not started unless [[startImmediately]] has been set)
+		 * @param acquireInstance A function called when this process starts.
+		 *                        Accepts a flag that is set to true if stop() is called for this process.
+		 *                        Yields the ID of the instance to use.
+		 *                        May yield a failure, in which case this process terminates in state [[Failed]].
+		 * @param exc Implicit execution context
+		 * @param scheduler Implicit scheduler
+		 * @param log Implicit logging interface for error-logging.
+		 *            Notice that debug-logging is executed through a separate interface.
+		 * @param client Implicit Vast AI API client
+		 * @return A new Vast AI process
+		 */
+		def apply(acquireInstance: Flag => Future[Try[Int]])
+		         (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger, client: VastAiApiClient) =
+		{
+			val process = new VastAiProcess(settings)(acquireInstance)(shouldDestroy)
+			if (startImmediately)
+				process.runAsync()
+			process
+		}
+	}
 }
 
 /**
  * Represents the process of temporarily renting and utilizing a machine / GPU.
  * This process is single-use only. Unless a failure is encountered, it will remain active until [[stop]] is called.
- * @param statusUpdateInterval Interval between instance pointer updates
- * @param maxConsecutiveStatusCheckFailures Maximum number of consecutive GET instance request failures,
- *                                          the instance is automatically destroyed.
- *                                          Default = None = No limit on request failures.
- * @param debugLogger Logging implementation for performing debug logging (optional)
+ * @param settings Settings that determine how this process is run
  * @param acquireInstance A function called when this process starts.
  *                        Accepts a flag that is set to true if [[stop]] is called for this process.
  *                        Yields the ID of the instance to use.
@@ -80,8 +117,7 @@ object VastAiProcess
  * @author Mikko Hilpinen
  * @since 25.02.2026, v1.5
  */
-class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveStatusCheckFailures: Option[Int] = None,
-                    debugLogger: Option[KeptOpenWriter] = None)
+class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.default)
                    (acquireInstance: Flag => Future[Try[Int]])(shouldDestroy: VastAiInstance => Boolean = { _ => true })
                    (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger, client: VastAiApiClient)
 	extends Process(shutdownReaction = Some(SkipDelay))
@@ -124,9 +160,9 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 	 * Yields a failure if no instance could be acquired,
 	 * or if [[stop]] was called while the instance was being acquired.
 	 */
-	// TODO: Specify uncertain state DL
-	lazy val liveInstanceFuture =
-		instancePointerFuture.mapSuccess { new LiveInstance(_, detailedStatePointer, startTime) }
+	lazy val liveInstanceFuture = instancePointerFuture.mapSuccess {
+		new LiveInstance(_, detailedStatePointer, startTime, settings.uncertainStatusTimeout)
+	}
 		
 	private val _destroyedFlag = LockableFlag()
 	/**
@@ -300,7 +336,7 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 	{
 		// Waits for a while, then requests the latest instance status
 		Delay
-			.future(statusUpdateInterval) {
+			.future(settings.statusCheckInterval) {
 				// Case: Finished during the delay => Won't perform a request
 				if (state.isFinal) {
 					debugLog("Stops monitoring")
@@ -331,7 +367,7 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 					val consecutiveFailures = previousFailures + 1
 					debugLog(s"Instance check failed (#$consecutiveFailures)")
 					// Case: Too many consecutive failures => Requests termination
-					if (maxConsecutiveStatusCheckFailures.exists { _ <= consecutiveFailures }) {
+					if (settings.maxStatusCheckFailures.exists { _ <= consecutiveFailures }) {
 						debugLog("Too many failures => Requests termination")
 						terminate()
 					}
@@ -341,7 +377,7 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 			}
 	}
 	
-	private def debugLog(entry: => String) = debugLogger.foreach { logger =>
+	private def debugLog(entry: => String) = settings.debugLogger.foreach { logger =>
 		logger { writer =>
 			val instanceStr = instanceId match {
 				case Some(instanceId) => s"instance #$instanceId: "

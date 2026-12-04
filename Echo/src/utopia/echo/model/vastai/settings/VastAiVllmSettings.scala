@@ -36,6 +36,8 @@ object VastAiVllmSettings
 	// Implicitly accesses VastAIServiceSettings properties
 	implicit def asServiceSettings(vllmSettings: VastAiVllmSettings): VastAiServiceSettings =
 		vllmSettings.serviceSettings
+	implicit def asProcessSettings(vllmSettings: VastAiVllmSettings): VastAiProcessSettings =
+		vllmSettings.serviceSettings.processSettings
 		
 	
 	// NESTED   ---------------------------

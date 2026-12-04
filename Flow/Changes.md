@@ -45,6 +45,7 @@
 - **Seq**'s `.findAndPop(Extreme)` is now named `.findAndPopExtreme(Extreme)`
 - **LockablePointer** now requires the implementation of `restrictLockingWhile(...)`
 - **AssignableOnce** now requires the implementation of `setFlag: Flag`
+- **Volatile** now requires the implementation of `listenerLogger: Logger`
 - **PossiblyFailingFuture** now requires the implementation of `toResult(...)`
   - This function is usually trivially easy to implement
 - **NumericSpan**'s `.length` can no longer yield negative values
@@ -73,6 +74,8 @@
 - Renamed **Value**'s `.description` to `.valueDescription` since `.description` often causes confusion when combined 
   with implicit conversions.
 ### Bugfixes
+- Bugfix to **BecomesEventfulVolatile** which previously discarded chained after-effects, 
+  also not necessarily executing them in the correct order.
 - `Regex.whitespace` would previously match to newline characters, also. 
   The new version uses `\h`, matching only horizontal whitespaces.
 - **JsonReader** would previously omit content within strings that contained quotations
@@ -210,6 +213,8 @@
   1. `rethrows: Boolean` - Whether to rethrow original errors (default = false)
   2. `logFailures: Boolean` - Whether to automatically log all yielded failures (default = false)
 - Added synchronization to **LockablePointer**'s locking behavior
+- Rewrote how **EventfulVolatile** handles change events, 
+  in order to make the system more secure in multi-threaded environments.
 - **OptimizedSeqBuilder** now extends **MayBeEmpty**
 - Moved `.withoutIndex(...)`, `.findAndPop(...)`, `.appendIfDistinct(...)`, `.appendAllIfDistinct(...)`, 
   `.mapFirstWhere(...)`, `.mapOrAppend(...)` and `.replaceOrAppend(...) ` 

@@ -269,7 +269,6 @@ object Changing
 	                              (getListeners: ChangeResponsePriority => IterableOnce[ChangeListener[A]])
 	                              (detachListener: (ChangeResponsePriority, ChangeListener[A]) => Unit)
 	                              (implicit log: Logger) =
-	{
 		ChangeResponsePriority.descending.iterator.filter { getListeners(_).iterator.hasNext }.map { priority =>
 			AfterEffect(priority).chaining {
 				val listenersIter = getListeners(priority).iterator
@@ -279,7 +278,6 @@ object Changing
 					Empty
 			}
 		}
-	}
 	
 	/**
 	 * Informs listeners of a single response-priority level about a change event.

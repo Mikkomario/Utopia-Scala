@@ -8,6 +8,7 @@ import utopia.flow.generic.casting.ValueConversions._
 import utopia.flow.generic.model.immutable.Model
 import utopia.flow.generic.model.template.ModelConvertible
 import utopia.flow.operator.ordering.CombinedOrdering
+import utopia.flow.util.UncertainBoolean
 
 import java.time.Instant
 
@@ -41,15 +42,25 @@ case class VastAiVllmProcessorStatus(phase: VastAiServicePhase, instanceStatus: 
 	/**
 	 * @return Whether this processor is usable in this state
 	 */
-	def usable = phase == Serving && instanceStatus.exists { _.instanceIsUsable }
+	def usable: UncertainBoolean = {
+		if (phase == Serving) {
+			if (instanceStatus.exists { _.instanceIsUsable.isCertainlyTrue })
+				true
+			else if (instanceStatus.exists { _.instanceIsUsable.mayBeTrue })
+				UncertainBoolean
+			else
+				false
+		}
+		else
+			false
+	}
 	
 	
 	// IMPLEMENTED  -----------------------
 	
 	override def toModel: Model = Model.from(
 		"maxContext" -> maxContextSize.value, "phase" -> Model.from("name" -> phase.name, "index" -> phase.index),
-		"instanceStatus" -> instanceStatus,
-		"usable" -> (phase == Serving && instanceStatus.exists { _.instanceIsUsable }),
+		"instanceStatus" -> instanceStatus, "usable" -> usable,
 		"requestCounts" -> Model.from("active" -> active, "pending" -> pending),
 		"started" -> started, "lastRequestTime" -> lastRequestTime, "lastPendingStarted" -> lastPendingStarted,
 		"lastPendingEnded" -> lastPendingEnded)

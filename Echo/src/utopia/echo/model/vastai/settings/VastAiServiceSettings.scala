@@ -3,20 +3,17 @@ package utopia.echo.model.vastai.settings
 import utopia.echo.controller.vastai.InstanceReuseLogic
 import utopia.echo.controller.vastai.InstanceReuseLogic.NeverReuse
 import utopia.echo.model.vastai.instance.VastAiInstance
+import utopia.echo.model.vastai.settings.VastAiProcessSettings.{VastAiProcessSettingsFactory, VastAiProcessSettingsWrapper}
 import utopia.echo.model.vastai.settings.VastAiServiceSettings.VastAiServiceSettingsFactory
-import utopia.flow.async.context.Scheduler
 import utopia.flow.collection.immutable.Pair
-import utopia.flow.parse.file.FileExtensions._
-import utopia.flow.parse.file.KeptOpenWriter
-import utopia.flow.time.{Duration, Today}
+import utopia.flow.time.Duration
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.Mutate
-import utopia.flow.util.logging.{Logger, SysErrLogger}
 import utopia.flow.view.immutable.View
 import utopia.flow.view.immutable.caching.Lazy
 
 import java.nio.file.Path
-import scala.concurrent.ExecutionContext
+import scala.language.implicitConversions
 
 object VastAiServiceSettings
 {
@@ -28,13 +25,20 @@ object VastAiServiceSettings
 	lazy val default = apply()
 	
 	
+	// IMPLICIT -------------------------
+	
+	// Implicitly accesses the wrapped process settings
+	implicit def asProcessSettings(serviceSettings: VastAiServiceSettings): VastAiProcessSettings =
+		serviceSettings.processSettings
+	
+	
 	// NESTED   -------------------------
 	
 	/**
 	 * Common trait for factory-like interfaces that are used in Vast AI service construction
 	 * @tparam Repr Type of the constructed copies
 	 */
-	trait VastAiServiceSettingsFactory[+Repr]
+	trait VastAiServiceSettingsFactory[+Repr] extends VastAiProcessSettingsFactory[Repr]
 	{
 		// ABSTRACT ---------------------
 		
@@ -102,23 +106,10 @@ object VastAiServiceSettings
 		def withRecoveryTimeout(timeout: Duration): Repr
 		
 		/**
-		 * @param interval Interval between instance status updates.
-		 * @return A copy of this instance applying the specified status-check interval.
-		 */
-		def updatingStatusEvery(interval: Duration): Repr
-		
-		/**
 		 * @param label Custom label to give to the rented Vast AI instance(s)
 		 * @return A copy of this instance using the specified label.
 		 */
 		def withLabel(label: String): Repr
-		
-		/**
-		 * Enables debug logging
-		 * @param writer Interface for making debug log entries. None if debug logging should be disabled.
-		 * @return Copy of this instance using the specified debug logger.
-		 */
-		def debugLoggingWith(writer: Option[KeptOpenWriter]): Repr
 		
 		
 		// OTHER -------------------------
@@ -133,39 +124,10 @@ object VastAiServiceSettings
 		 */
 		def withPortForwarding(localPort: => Int, remotePort: => Int): Repr =
 			withPortForwarding(Lazy { Pair(localPort, remotePort) })
-		
-		/**
-		 * Enables file-based debug logging
-		 * @param logDirectory Directory where debug log entries will be placed.
-		 * @param exc Implicit execution context
-		 * @param scheduler Implicit scheduler
-		 * @param log Implicit logging implementation for logging errors (default = System.err).
-		 * @return A copy of this instance debug-logging to a file in the specified directory.
-		 */
-		def withDebugLogDirectory(logDirectory: Path, keepOpenDuration: Duration = 30.seconds)
-		                         (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger = SysErrLogger): Repr =
-			debugLoggingTo((logDirectory/s"$Today-Vast-AI-log.txt").unique, keepOpenDuration)
-		/**
-		 * Enables file-based debug logging
-		 * @param path Path to where debug logs should be placed
-		 * @param keepOpenDuration Duration how long the file should be kept open after writing. Default = 30 seconds.
-		 * @param exc Implicit execution context
-		 * @param scheduler Implicit scheduler
-		 * @param log Implicit logging interface for write failures. Default = System.err.
-		 * @return Copy of this instance
-		 */
-        def debugLoggingTo(path: Path, keepOpenDuration: Duration = 30.seconds)
-                          (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger = SysErrLogger) =
-	        debugLoggingWith(KeptOpenWriter(keepOpenDuration).to(path))
-		/**
-		 * Enables debug logging
-		 * @param writer Interface for making debug log entries.
-		 * @return Copy of this instance using the specified debug logger.
-		 */
-		def debugLoggingWith(writer: KeptOpenWriter): Repr = debugLoggingWith(Some(writer))
 	}
 	
-	trait VastAiServiceSettingsWrapper[+Repr] extends VastAiServiceSettingsFactory[Repr]
+	trait VastAiServiceSettingsWrapper[+Repr]
+		extends VastAiServiceSettingsFactory[Repr] with VastAiProcessSettingsWrapper[Repr]
 	{
 		// ABSTRACT -------------------------
 		
@@ -182,6 +144,11 @@ object VastAiServiceSettings
 		
 		// IMPLEMENTED  ---------------------
 		
+		override def processSettings: VastAiProcessSettings = serviceSettings.processSettings
+		
+		override def withSettings(settings: VastAiProcessSettings): Repr =
+			mapServiceSettings { _.withSettings(settings) }
+		
 		override def withoutPortForwarding: Repr = mapServiceSettings { _.withoutPortForwarding }
 		override def reusingInstancesWith(reuseLogic: InstanceReuseLogic): Repr =
 			mapServiceSettings { _.reusingInstancesWith(reuseLogic) }
@@ -194,11 +161,7 @@ object VastAiServiceSettings
 		override def withSetupTimeout(timeout: Duration): Repr = mapServiceSettings { _.withSetupTimeout(timeout) }
 		override def withRecoveryTimeout(timeout: Duration): Repr =
 			mapServiceSettings { _.withRecoveryTimeout(timeout) }
-		override def updatingStatusEvery(interval: Duration): Repr =
-			mapServiceSettings { _.updatingStatusEvery(interval) }
 		override def withLabel(label: String): Repr = mapServiceSettings { _.withLabel(label) }
-		override def debugLoggingWith(writer: Option[KeptOpenWriter]): Repr =
-			mapServiceSettings { _.debugLoggingWith(writer) }
 		
 		
 		// OTHER    -------------------------
@@ -222,9 +185,7 @@ object VastAiServiceSettings
  *                     If the service doesn't become usable before this timeout, the instance is destroyed.
  *                     Default = infinite (not recommended).
  * @param recoveryTimeout Timeout for recovering from SSH and/or service failures. Default = 60 seconds.
- * @param statusCheckInterval Interval between instance pointer / instance status-check updates. Default = 30 seconds.
  * @param instanceLabel Custom label given to the rented Vast AI instance. Default = empty.
- * @param debugLogger Interface for making debug log entries (optional)
  * @param shouldDestroy A function that determines whether a live instance should be destroyed.
  *                      Should yield false in situations where the instance should only be stopped instead.
  *                      Notice that stopped instances still incur costs.
@@ -240,15 +201,19 @@ object VastAiServiceSettings
  * @author Mikko Hilpinen
  * @since 05.11.2026, v1.6
  */
-case class VastAiServiceSettings(instanceReuseLogic: InstanceReuseLogic = NeverReuse,
+case class VastAiServiceSettings(processSettings: VastAiProcessSettings = VastAiProcessSettings.default.updatingStatusEvery(30.seconds),
+                                 instanceReuseLogic: InstanceReuseLogic = NeverReuse,
                                  installScriptPath: Option[Path] = None,
                                  forwardedPorts: Option[View[Pair[Int]]] = None,
                                  setupTimeout: Duration = 15.minutes, recoveryTimeout: Duration = 60.seconds,
-                                 statusCheckInterval: Duration = 30.seconds, instanceLabel: String = "",
-                                 debugLogger: Option[KeptOpenWriter] = None,
+                                 instanceLabel: String = "",
                                  shouldDestroy: (VastAiInstance, Duration, Boolean) => Boolean = { (_, _, _) => true })
 	extends VastAiServiceSettingsFactory[VastAiServiceSettings]
+		with VastAiProcessSettingsWrapper[VastAiServiceSettings]
 {
+	override def withSettings(settings: VastAiProcessSettings): VastAiServiceSettings =
+		copy(processSettings = settings)
+	
 	override def withoutPortForwarding: VastAiServiceSettings = copy(forwardedPorts = None)
 	override def reusingInstancesWith(reuseLogic: InstanceReuseLogic): VastAiServiceSettings =
 		copy(instanceReuseLogic = reuseLogic)
@@ -260,9 +225,5 @@ case class VastAiServiceSettings(instanceReuseLogic: InstanceReuseLogic = NeverR
 		copy(forwardedPorts = Some(portsView))
 	override def withSetupTimeout(timeout: Duration): VastAiServiceSettings = copy(setupTimeout = timeout)
 	override def withRecoveryTimeout(timeout: Duration): VastAiServiceSettings = copy(recoveryTimeout = timeout)
-	override def updatingStatusEvery(interval: Duration): VastAiServiceSettings =
-		copy(statusCheckInterval = interval)
 	override def withLabel(label: String): VastAiServiceSettings = copy(instanceLabel = label)
-	override def debugLoggingWith(writer: Option[KeptOpenWriter]): VastAiServiceSettings =
-		copy(debugLogger = writer)
 }

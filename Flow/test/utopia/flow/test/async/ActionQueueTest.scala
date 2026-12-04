@@ -18,7 +18,7 @@ import scala.util.Random
  */
 object ActionQueueTest extends App
 {
-	// Tests with limited thread availablility
+	// Tests with limited thread availability
 	implicit val logger: Logger = SysErrLogger
 	implicit val context: ExecutionContext = new ThreadPool("Test", 2, 4)
 	

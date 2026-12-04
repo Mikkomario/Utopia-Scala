@@ -250,8 +250,8 @@ object AsyncExtensions
 				else if (failFast && wrapped.isCompleted)
 					wrapped
 				// Case: Accepts early failures & other already failed => Yields other
-				else if (failFast && other.isCompleted)
-					other
+				else if (failFast && _other.isCompleted)
+					_other
 				// Case: Neither successfully completed => Waits
 				else
 					_mergeWith(_other) { (currentResultA, currentResultB) =>

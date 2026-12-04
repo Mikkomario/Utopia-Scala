@@ -43,9 +43,9 @@ object AsyncTest extends App
 	val finalEnds = ends.value.sorted
 	
 	println("Started:")
-	println(finalStarts.map { _.toString() }.reduce { _ + ", " + _ })
+	println(finalStarts.mkString(", "))
 	println("Ended:")
-	println(finalEnds.map { _.toString() }.reduce { _ + ", " + _ })
+	println(finalEnds.mkString(", "))
 	
 	assert(finalStarts.size == 20)
 	assert(finalEnds.size == 20)

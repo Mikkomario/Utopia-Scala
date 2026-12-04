@@ -6,16 +6,10 @@ import utopia.echo.model.tokenization.TokenCount
 import utopia.echo.model.vastai.process.VastAiVllmProcessRecorder
 import utopia.echo.model.vastai.settings.VastAiVllmChatExecutorSettings.VastAiVllmChatExecutorSettingsFactory
 import utopia.echo.model.vastai.settings.VastAiVllmSettings.{VastAiVllmSettingsFactory, VastAiVllmSettingsWrapper}
-import utopia.flow.async.context.Scheduler
-import utopia.flow.parse.file.FileExtensions._
-import utopia.flow.parse.file.KeptOpenWriter
+import utopia.flow.time.Duration
 import utopia.flow.time.TimeExtensions._
-import utopia.flow.time.{Duration, Today}
 import utopia.flow.util.Mutate
-import utopia.flow.util.logging.{Logger, SysErrLogger}
 
-import java.nio.file.Path
-import scala.concurrent.ExecutionContext
 import scala.language.implicitConversions
 
 object VastAiVllmChatExecutorSettings
@@ -31,6 +25,8 @@ object VastAiVllmChatExecutorSettings
 		settings.vllmSettings
 	implicit def asServiceSettings(settings: VastAiVllmChatExecutorSettings): VastAiServiceSettings =
 		settings.vllmSettings.serviceSettings
+	implicit def asProcessSettings(settings: VastAiVllmChatExecutorSettings): VastAiProcessSettings =
+		settings.vllmSettings.serviceSettings.processSettings
 		
 	
 	// NESTED   ------------------------------

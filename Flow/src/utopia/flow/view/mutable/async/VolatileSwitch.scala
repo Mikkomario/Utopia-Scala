@@ -1,6 +1,7 @@
 package utopia.flow.view.mutable.async
 
 import utopia.flow.collection.immutable.Empty
+import utopia.flow.util.logging.{Logger, SysErrLogger}
 import utopia.flow.view.mutable.Switch
 
 object VolatileSwitch
@@ -19,6 +20,9 @@ object VolatileSwitch
 	private class _VolatileSwitch(initialState: Boolean) extends VolatileSwitch
 	{
 		// ATTRIBUTES   -----------
+		
+		// No logger is needed since assign doesn't generate any after-effects
+		override implicit val listenerLogger: Logger = SysErrLogger
 		
 		@volatile private var _value: Boolean = initialState
 		

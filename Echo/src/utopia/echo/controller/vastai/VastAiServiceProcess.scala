@@ -143,10 +143,23 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 	/**
 	 * The process used for managing the Vast AI instance
 	 */
-	private val vastAiProcess = VastAiProcess(settings.statusCheckInterval, maxConsecutiveStatusCheckFailures = Some(5),
-		debugLogger = settings.debugLogger) {
+	private val vastAiProcess = VastAiProcess.withSettings(settings.processSettings)
+		.withDestructionLogic { instance =>
+			// Includes the service state for the destroy-check
+			val runtime = Now - _startTime
+			detailedState match {
+				case _ :Hosting => settings.shouldDestroy(instance, runtime, true)
+					// Case: API is being stopped => If timed out, always destroys the instance (because it's unstable)
+				case StoppingService(_, _, timedOut) =>
+					if (timedOut)
+						true
+					else
+						settings.shouldDestroy(instance, runtime, true)
+				case _ => settings.shouldDestroy(instance, runtime, false)
+			}
+		}
 		// Acquire instance -function
-		hurryFlag =>
+		.apply { hurryFlag =>
 			// Checks for instance-reuse
 			val reuseResultFuture: Future[Option[Int]] = {
 				// Case: Instances may be reused => Checks whether any are available
@@ -188,7 +201,6 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 			}
 			reuseResultFuture.flatMap {
 				// Case: Reusing an instance => Success
-				// FIXME: The instance must also be started!
 				case Some(reusableInstanceId) => TryFuture.success(reusableInstanceId)
 				// Case: Renting a new instance
 				case None =>
@@ -208,22 +220,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 							.toTryFuture
 					}
 			}
-	} {
-		// Should destroy -function
-		instance =>
-			// Includes the service state for the destroy-check
-			val runtime = Now - _startTime
-			detailedState match {
-				case _ :Hosting => settings.shouldDestroy(instance, runtime, true)
-				// Case: API is being stopped => If timed out, always destroys the instance (because it's unstable)
-				case StoppingService(_, _, timedOut) =>
-					if (timedOut)
-						true
-					else
-						settings.shouldDestroy(instance, runtime, true)
-				case _ => settings.shouldDestroy(instance, runtime, false)
-			}
-	}
+		}
 	
 	/**
 	 * A future that resolves once this process has been requested to stop
@@ -236,7 +233,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 	 */
 	lazy val usableClientPointer = clientP.mergeWith(phasePointer, vastAiProcess.instanceStatePointer) {
 		(client, phase, state) =>
-			if (phase == Serving && state.exists { _.instanceShouldBeUsed })
+			if (phase == Serving && state.exists { _.instanceShouldBeUsed.mayBeTrue })
 				client.flatMap { _.toOption }
 			else
 				None
@@ -500,6 +497,8 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 			}
 			
 			// Case: Instance successfully loaded => Starts hosting the service, if possible (blocks extensively)
+			// TODO: There have been issues with this process sometimes getting stuck here well beyond the timeout value.
+			//  Test whether that's the case, still (related code was adjusted).
 			if (instanceLoadedFuture.raceWith(timeoutOrStopFuture, failFast = true).waitFor()
 				.logWithMessage("Failure while waiting for instance to load, timeout or stop").getOrElse(false))
 				vastAiProcess.instancePointerFuture.waitForResult()
@@ -604,7 +603,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 	 * Logs an entry in the debug logger, if applicable
 	 * @param entry Entry to log (call-by-name)
 	 */
-	protected def debugLog(entry: => String) = settings.debugLogger.foreach { logger =>
+	protected def debugLog(entry: => String) = settings.processSettings.debugLogger.foreach { logger =>
 		logger { _.println(s"${ Now.toLocalTime }: $entry") }
 	}
 	
@@ -982,7 +981,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 				// Case: Not connected yet => Attempts again after a while
 				case Left(shouldContinue) =>
 					if (shouldContinue)
-						Delay(settings.statusCheckInterval) {
+						Delay(settings.processSettings.statusCheckInterval) {
 							tryCompletePromiseWhenServiceIsReady(service, resultPromise, completionView)
 						}
 					else {

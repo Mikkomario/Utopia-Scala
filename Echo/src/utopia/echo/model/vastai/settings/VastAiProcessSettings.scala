@@ -1,0 +1,175 @@
+package utopia.echo.model.vastai.settings
+
+import utopia.echo.model.vastai.settings.VastAiProcessSettings.VastAiProcessSettingsFactory
+import utopia.flow.async.context.Scheduler
+import utopia.flow.parse.file.FileExtensions._
+import utopia.flow.parse.file.KeptOpenWriter
+import utopia.flow.time.TimeExtensions._
+import utopia.flow.time.{Duration, Today}
+import utopia.flow.util.Mutate
+import utopia.flow.util.logging.{Logger, SysErrLogger}
+
+import java.nio.file.Path
+import scala.concurrent.ExecutionContext
+
+object VastAiProcessSettings
+{
+	// ATTRIBUTES   ----------------------
+	
+	/**
+	 * Settings applied by default
+	 */
+	lazy val default = apply()
+	
+	
+	// NESTED   --------------------------
+	
+	/**
+	 * Common trait for interfaces that allow mutation of Vast AI process settings
+	 * @tparam Repr Type of the implementing class / generated instances
+	 */
+	trait VastAiProcessSettingsFactory[+Repr]
+	{
+		// ABSTRACT ----------------------
+		
+		/**
+		 * @param interval Interval between instance status updates.
+		 * @return A copy of this instance applying the specified status-check interval.
+		 */
+		def updatingStatusEvery(interval: Duration): Repr
+		/**
+		 * @param maxFailures Maximum number of consecutive instance status check failures before the
+		 *                    instance gets destroyed.
+		 *                    None if unlimited (usually not recommended).
+		 * @return Copy of this instance applying the specified failure limit.
+		 */
+		def withMaxStatusCheckFailures(maxFailures: Option[Int]): Repr
+		
+		/**
+		 * @param uncertainStateTimeout Timeout for uncertain instance states. If an instance is in an uncertain state
+		 *                              for this long while loading, the loading is considered to have failed.
+		 * @return A copy of this instance applying the specified timeout
+		 */
+		def terminatingUncertainStatesAfter(uncertainStateTimeout: Duration): Repr
+		
+		/**
+		 * Enables debug logging
+		 * @param writer Interface for making debug log entries. None if debug logging should be disabled.
+		 * @return Copy of this instance using the specified debug logger.
+		 */
+		def debugLoggingWith(writer: Option[KeptOpenWriter]): Repr
+		
+		
+		// COMPUTED ----------------------
+		
+		/**
+		 * @return Copy of this instance with no limit to how many times an instance status-check may fail.
+		 */
+		def withUnlimitedStatusCheckFailures = withMaxStatusCheckFailures(None)
+		
+		
+		// OTHER -------------------------
+		
+		/**
+		 * @param maxFailures Maximum number of consecutive instance status check failures before the
+		 *                    instance gets destroyed.
+		 * @return Copy of this instance applying the specified failure limit.
+		 */
+		def withMaxStatusCheckFailures(maxFailures: Int): Repr = withMaxStatusCheckFailures(Some(maxFailures))
+		
+		/**
+		 * Enables file-based debug logging
+		 * @param logDirectory Directory where debug log entries will be placed.
+		 * @param exc Implicit execution context
+		 * @param scheduler Implicit scheduler
+		 * @param log Implicit logging implementation for logging errors (default = System.err).
+		 * @return A copy of this instance debug-logging to a file in the specified directory.
+		 */
+		def withDebugLogDirectory(logDirectory: Path, keepOpenDuration: Duration = 30.seconds)
+		                         (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger = SysErrLogger): Repr =
+			debugLoggingTo((logDirectory/s"$Today-Vast-AI-log.txt").unique, keepOpenDuration)
+		/**
+		 * Enables file-based debug logging
+		 * @param path Path to where debug logs should be placed
+		 * @param keepOpenDuration Duration how long the file should be kept open after writing. Default = 30 seconds.
+		 * @param exc Implicit execution context
+		 * @param scheduler Implicit scheduler
+		 * @param log Implicit logging interface for write failures. Default = System.err.
+		 * @return Copy of this instance
+		 */
+		def debugLoggingTo(path: Path, keepOpenDuration: Duration = 30.seconds)
+		                  (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger = SysErrLogger) =
+			debugLoggingWith(KeptOpenWriter(keepOpenDuration).to(path))
+		/**
+		 * Enables debug logging
+		 * @param writer Interface for making debug log entries.
+		 * @return Copy of this instance using the specified debug logger.
+		 */
+		def debugLoggingWith(writer: KeptOpenWriter): Repr = debugLoggingWith(Some(writer))
+	}
+	
+	/**
+	 * Common trait for interfaces that allow Vast AI process settings -mutation by wrapping a settings instance.
+	 * @tparam Repr Type of the implementing class / generated instances
+	 */
+	trait VastAiProcessSettingsWrapper[+Repr] extends VastAiProcessSettingsFactory[Repr]
+	{
+		// ABSTRACT -----------------------
+		
+		/**
+		 * @return The wrapped / applied Vast AI process settings
+		 */
+		def processSettings: VastAiProcessSettings
+		/**
+		 * @param settings New Vast AI process settings to apply
+		 * @return A copy of this instance applying the specified settings
+		 */
+		def withSettings(settings: VastAiProcessSettings): Repr
+		
+		
+		// IMPLEMENTED --------------------
+		
+		override def updatingStatusEvery(interval: Duration): Repr =
+			mapProcessSettings { _.updatingStatusEvery(interval) }
+		override def withMaxStatusCheckFailures(maxFailures: Option[Int]): Repr =
+			mapProcessSettings { _.withMaxStatusCheckFailures(maxFailures) }
+		override def terminatingUncertainStatesAfter(uncertainStateTimeout: Duration): Repr =
+			mapProcessSettings { _.terminatingUncertainStatesAfter(uncertainStateTimeout) }
+		override def debugLoggingWith(writer: Option[KeptOpenWriter]): Repr =
+			mapProcessSettings { _.debugLoggingWith(writer) }
+		
+		
+		// OTHER    -----------------------
+		
+		/**
+		 * @param f A mapping function to apply to the wrapped Vast AI process settings
+		 * @return Copy of this instance with mapped settings
+		 */
+		def mapProcessSettings(f: Mutate[VastAiProcessSettings]) = withSettings(f(processSettings))
+	}
+}
+
+/**
+ * Settings for controlling how a Vast AI process functions
+ * @param statusCheckInterval Interval between instance status updates
+ * @param maxStatusCheckFailures Maximum number of consecutive instance status check failures before the
+ *                               instance gets terminated / destroyed. None if unlimited.
+ * @param uncertainStatusTimeout Timeout for uncertain instance states. If an instance is in an uncertain state
+ *                               for this long while loading, the loading is considered to have failed.
+ * @param debugLogger Debug-logging interface used. None if no debug-logging is performed.
+ *  @author Mikko Hilpinen
+ * @since 04.12.2026, v1.6
+ */
+case class VastAiProcessSettings(statusCheckInterval: Duration = 10.seconds,
+                                 maxStatusCheckFailures: Option[Int] = Some(5),
+                                 uncertainStatusTimeout: Duration = 1.minutes,
+                                 debugLogger: Option[KeptOpenWriter] = None)
+	extends VastAiProcessSettingsFactory[VastAiProcessSettings]
+{
+	override def updatingStatusEvery(interval: Duration): VastAiProcessSettings = copy(statusCheckInterval = interval)
+	override def withMaxStatusCheckFailures(maxFailures: Option[Int]): VastAiProcessSettings =
+		copy(maxStatusCheckFailures = maxFailures)
+	override def terminatingUncertainStatesAfter(uncertainStateTimeout: Duration): VastAiProcessSettings =
+		copy(uncertainStatusTimeout = uncertainStateTimeout)
+	override def debugLoggingWith(writer: Option[KeptOpenWriter]): VastAiProcessSettings = copy(debugLogger = writer)
+}

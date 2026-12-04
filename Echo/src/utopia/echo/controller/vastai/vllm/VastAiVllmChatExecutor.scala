@@ -1158,7 +1158,7 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 					val requestStarted = Now.toInstant
 					val resultFuture = {
 						// Case: Processor is usable => Gives it this request
-						if (process.detailedState.isUsable) {
+						if (process.detailedState.isUsable.mayBeTrue) {
 							_lastRequestTime = requestStarted
 							push(request, queue, model.name, safeMaxContextSize)
 						}
@@ -1211,12 +1211,13 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 		/**
 		 * @return Whether this processor is capable of handling (more) requests at this time
 		 */
-		def usable = !stopped && process.detailedState.isUsable && funnelP.value.exists { _.isSuccess }
+		def usable =
+			!stopped && process.detailedState.isUsable.mayBeTrue && funnelP.value.exists { _.isSuccess }
 		def terminated = process.state.isFinal
 		
 		def maxContextSize = process.maxContextSize
 		def usableContextSize: Option[TokenCount] = {
-			if (stopped || process.detailedState.isUnusable)
+			if (stopped || process.detailedState.isUsable.isCertainlyFalse)
 				None
 			else
 				funnel.map { _._2 }
@@ -1287,7 +1288,7 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 			funnel
 				// Makes sure the funnel can handle this request
 				.filter { case (_, maxContextSize, _) =>
-					!stopped && request.tokens <= maxContextSize && process.detailedState.isUsable
+					!stopped && request.tokens <= maxContextSize && process.detailedState.isUsable.mayBeTrue
 				}
 				.map { case (funnel, _, _) =>
 					// Marks the request as pending

@@ -4,8 +4,8 @@ import utopia.echo.model.vastai.process.VastAiProcessState
 import utopia.echo.model.vastai.process.VastAiProcessState.NotStarted
 import utopia.flow.async.context.Scheduler
 import utopia.flow.event.model.ChangeResponse.{Continue, Detach}
-import utopia.flow.time.{Duration, Now}
 import utopia.flow.time.TimeExtensions._
+import utopia.flow.time.{Duration, Now}
 import utopia.flow.util.logging.Logger
 import utopia.flow.view.mutable.async.Volatile
 import utopia.flow.view.mutable.eventful.SettableFlag
@@ -50,16 +50,20 @@ class LiveInstance(val instancePointer: Changing[VastAiInstance], val processSta
 	 */
 	lazy val statusPointer = instancePointer.lightMap { _.status }
 	
+	private val terminatesUncertainStates = uncertainStateResolutionTimeout.isFinite
 	private val uncertainStateDlP = Volatile.lockable.empty[Instant]
 	
 	
 	// INITIAL CODE ---------------------
 	
 	// If an uncertain state is entered, fails loading after a timeout
-	scheduler.scheduleVariable(uncertainStateDlP, executeOnJvmShutdown = true) {
-		finalizeLoadingState(loaded = false)
-		Future.unit
-	}
+	if (terminatesUncertainStates)
+		scheduler.scheduleVariable(uncertainStateDlP, executeOnJvmShutdown = true) {
+			finalizeLoadingState(loaded = false)
+			Future.unit
+		}
+	else
+		uncertainStateDlP.lock()
 	
 	// Updates the loaded flag
 	processStatePointer.addListenerAndSimulateEvent(NotStarted) { event =>
@@ -122,9 +126,12 @@ class LiveInstance(val instancePointer: Changing[VastAiInstance], val processSta
 	
 	// OTHER    -------------------------
 	
-	private def enterUncertainState() = uncertainStateDlP.tryUpdate {
-		case previous: Some[Instant] => previous
-		case None => Some(Now + uncertainStateResolutionTimeout)
+	private def enterUncertainState() = {
+		if (terminatesUncertainStates)
+			uncertainStateDlP.tryUpdate {
+				case previous: Some[Instant] => previous
+				case None => Some(Now + uncertainStateResolutionTimeout)
+			}
 	}
 	
 	private def finalizeLoadingState(loaded: Boolean) = {
