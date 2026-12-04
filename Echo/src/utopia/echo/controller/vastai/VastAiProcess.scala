@@ -124,6 +124,7 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 	 * Yields a failure if no instance could be acquired,
 	 * or if [[stop]] was called while the instance was being acquired.
 	 */
+	// TODO: Specify uncertain state DL
 	lazy val liveInstanceFuture =
 		instancePointerFuture.mapSuccess { new LiveInstance(_, detailedStatePointer, startTime) }
 		
@@ -224,7 +225,7 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 										Running(instance.status)
 								}
 								// Once monitoring completes, locks the instance pointer
-								debugLog(s"Starts monitoring the instance #$instanceId status")
+								debugLog("Starts monitoring the instance status")
 								monitorInstance(instanceId, instanceP) {
 									() => terminate(instanceState = Some(instanceP.value), forceKill = true) }
 									.onComplete { result =>
@@ -240,11 +241,11 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 										.deprecatingIf(terminationRequestedView).start)
 										.forResult {
 											case _: Response.Success[Unit] =>
-												debugLog(s"Instance #$instanceId was requested to start")
+												debugLog("Requested the instance to start")
 											// Case: Failed to request the instance to start => Terminates this process
 											case failure: RequestFailure =>
 												log(failure.cause, "Failed to start the instance")
-												debugLog(s"$instanceP: Failed to start a reused instance => Terminates")
+												debugLog("Failed to start a reused instance => Terminates")
 												terminate(instanceState = Some(instanceP.value), forceKill = true)
 										}
 							
@@ -269,7 +270,9 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 								
 							case failure: RequestFailure =>
 								debugLog("Termination failed")
-								_stateP.update { previousState => Failed(failure.cause, previousState, Some(instanceId)) }
+								_stateP.update { previousState =>
+									Failed(failure.cause, previousState, Some(instanceId))
+								}
 						}
 					case Failure(error) =>
 						log(error, "Unexpected failure while waiting for instance termination")
@@ -297,7 +300,7 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 	{
 		// Waits for a while, then requests the latest instance status
 		Delay
-			.apply(statusUpdateInterval) {
+			.future(statusUpdateInterval) {
 				// Case: Finished during the delay => Won't perform a request
 				if (state.isFinal) {
 					debugLog("Stops monitoring")
@@ -305,9 +308,8 @@ class VastAiProcess(statusUpdateInterval: Duration = 10.seconds, maxConsecutiveS
 				}
 				// Case: Not yet finished => Checks the instance's status
 				else
-					client.send(ShowInstance(instanceId)).map { Some(_) }
+					client.send(ShowInstance(instanceId, deprecationView = View { state.isFinal })).map { Some(_) }
 			}
-			.flatten
 			.flatMap {
 				// Case: No further monitoring was necessary
 				case None => Future.unit

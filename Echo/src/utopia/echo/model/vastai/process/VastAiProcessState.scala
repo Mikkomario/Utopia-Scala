@@ -3,6 +3,7 @@ package utopia.echo.model.vastai.process
 import utopia.echo.model.vastai.instance.InstanceState.Active
 import utopia.echo.model.vastai.instance.InstanceStatus
 import utopia.flow.async.process.ProcessState
+import utopia.flow.util.UncertainBoolean
 import utopia.flow.view.template.Extender
 
 /**
@@ -17,17 +18,17 @@ sealed trait VastAiProcessState extends Extender[ProcessState]
 	/**
 	 * @return Whether the instance is usable in this state
 	 */
-	def isUsable: Boolean
+	def isUsable: UncertainBoolean
 	/**
 	 * @return Whether the instance should be continued to be used in this state.
 	 *         False if the instance is unusable OR if the instance may become unusable in the near future.
 	 */
-	def shouldBeUsed: Boolean
+	def shouldBeUsed: UncertainBoolean
 	/**
 	 * @return Whether the instance may become usable from this state.
 	 *         Also returns true if the instance is already (fully) usable.
 	 */
-	def mayBecomeUsable: Boolean
+	def mayBecomeUsable: UncertainBoolean
 	
 	/**
 	 * @return The current instance status, if known
@@ -46,7 +47,7 @@ sealed trait VastAiProcessState extends Extender[ProcessState]
 	/**
 	 * @return Whether the instance is not usable in this state
 	 */
-	def isUnusable: Boolean = !isUsable
+	def isUnusable: UncertainBoolean = !isUsable
 	
 	/**
 	 * @return Whether the instance is not and will not become usable anymore
@@ -65,9 +66,9 @@ object VastAiProcessState
 	{
 		override val wrapped: ProcessState = ProcessState.NotStarted
 		override val instanceStatus: Option[InstanceStatus] = None
-		override val isUsable: Boolean = false
-		override val shouldBeUsed: Boolean = false
-		override val mayBecomeUsable: Boolean = true
+		override val isUsable: UncertainBoolean = false
+		override val shouldBeUsed: UncertainBoolean = false
+		override val mayBecomeUsable: UncertainBoolean = UncertainBoolean
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = {
 			if (status.actual.value == Active)
@@ -85,9 +86,9 @@ object VastAiProcessState
 	{
 		override val wrapped: ProcessState = ProcessState.Running
 		override val instanceStatus: Option[InstanceStatus] = None
-		override val isUsable: Boolean = false
-		override val shouldBeUsed: Boolean = false
-		override val mayBecomeUsable: Boolean = true
+		override val isUsable: UncertainBoolean = false
+		override val shouldBeUsed: UncertainBoolean = false
+		override val mayBecomeUsable: UncertainBoolean = true
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = {
 			if (status.actual.value == Active)
@@ -105,9 +106,9 @@ object VastAiProcessState
 	{
 		override val wrapped: ProcessState = ProcessState.Running
 		override val instanceStatus: Option[InstanceStatus] = Some(status)
-		override val isUsable: Boolean = status.instanceIsUsable
-		override val shouldBeUsed: Boolean = status.instanceShouldBeUsed
-		override val mayBecomeUsable: Boolean = true
+		override val isUsable: UncertainBoolean = status.instanceIsUsable
+		override val shouldBeUsed: UncertainBoolean = status.instanceShouldBeUsed
+		override val mayBecomeUsable: UncertainBoolean = status.instanceMayBecomeUsable
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = Running(status)
 	}
@@ -122,13 +123,16 @@ object VastAiProcessState
 		// ATTRIBUTES   ----------------------
 		
 		override val wrapped: ProcessState = ProcessState.Stopping
-		override val shouldBeUsed: Boolean = false
-		override val mayBecomeUsable: Boolean = false
+		override val shouldBeUsed: UncertainBoolean = false
+		override val mayBecomeUsable: UncertainBoolean = false
 		
 		
 		// IMPLEMENTED  ----------------------
 		
-		override def isUsable: Boolean = instanceStatus.exists { _.instanceIsUsable }
+		override def isUsable: UncertainBoolean = instanceStatus match {
+			case Some(status) => status.instanceIsUsable
+			case None => false
+		}
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState =
 			copy(instanceStatus = Some(status))
@@ -141,9 +145,9 @@ object VastAiProcessState
 	{
 		override val wrapped: ProcessState = ProcessState.Stopped
 		override val instanceStatus: Option[InstanceStatus] = None
-		override val isUsable: Boolean = false
-		override val shouldBeUsed: Boolean = false
-		override val mayBecomeUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
+		override val shouldBeUsed: UncertainBoolean = false
+		override val mayBecomeUsable: UncertainBoolean = false
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = this
 	}
@@ -163,9 +167,9 @@ object VastAiProcessState
 		
 		override val wrapped: ProcessState = ProcessState.Completed
 		override val instanceStatus: Option[InstanceStatus] = None
-		override val isUsable: Boolean = false
-		override val shouldBeUsed: Boolean = false
-		override val mayBecomeUsable: Boolean = false
+		override val isUsable: UncertainBoolean = false
+		override val shouldBeUsed: UncertainBoolean = false
+		override val mayBecomeUsable: UncertainBoolean = false
 		
 		
 		// IMPLEMENTED  ----------------------

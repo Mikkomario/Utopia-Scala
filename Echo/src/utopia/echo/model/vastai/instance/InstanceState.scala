@@ -1,6 +1,7 @@
 package utopia.echo.model.vastai.instance
 
 import utopia.flow.collection.immutable.{Pair, Single}
+import utopia.flow.util.UncertainBoolean
 
 /**
  * An enumeration for different instance states
@@ -17,12 +18,16 @@ sealed trait InstanceState
 	/**
 	 * @return Whether the instance is (technically) usable in this state.
 	 */
-	def instanceIsUsable: Boolean
+	def instanceIsUsable: UncertainBoolean
 	/**
 	 * @return Whether the instance should be continued to be used in this state.
 	 *         False if the instance is unusable OR if the instance may become unusable in the near future.
 	 */
-	def instanceShouldBeUsed: Boolean
+	def instanceShouldBeUsed: UncertainBoolean
+	/**
+	 * @return Whether the instance may enter Active state from here.
+	 */
+	def instanceMayBecomeUsable: UncertainBoolean
 }
 
 object InstanceState
@@ -55,8 +60,9 @@ object InstanceState
 	case object Loading extends InstanceState
 	{
 		override val keys: Seq[String] = Vector("loading", "creating", "")
-		override val instanceIsUsable: Boolean = false
-		override val instanceShouldBeUsed: Boolean = false
+		override val instanceIsUsable: UncertainBoolean = false
+		override val instanceShouldBeUsed: UncertainBoolean = false
+		override val instanceMayBecomeUsable: UncertainBoolean = true
 	}
 	/**
 	 * State when the instance is usable
@@ -64,8 +70,9 @@ object InstanceState
 	case object Active extends InstanceState
 	{
 		override val keys: Seq[String] = Vector("running", "open", "connect")
-		override val instanceIsUsable: Boolean = true
-		override val instanceShouldBeUsed: Boolean = true
+		override val instanceIsUsable: UncertainBoolean = true
+		override val instanceShouldBeUsed: UncertainBoolean = true
+		override val instanceMayBecomeUsable: UncertainBoolean = true
 	}
 	/**
 	 * State once the instance has been stopped / deactivated. Still preserves data & incurs costs.
@@ -73,8 +80,9 @@ object InstanceState
 	case object Stopped extends InstanceState
 	{
 		override val keys: Seq[String] = Vector("stopped", "inactive", "exited")
-		override val instanceIsUsable: Boolean = false
-		override val instanceShouldBeUsed: Boolean = false
+		override val instanceIsUsable: UncertainBoolean = false
+		override val instanceShouldBeUsed: UncertainBoolean = false
+		override val instanceMayBecomeUsable: UncertainBoolean = UncertainBoolean
 	}
 	
 	/**
@@ -83,8 +91,9 @@ object InstanceState
 	case object Disconnected extends InstanceState
 	{
 		override val keys: Seq[String] = Pair("offline", "connecting")
-		override val instanceIsUsable: Boolean = false
-		override val instanceShouldBeUsed: Boolean = false
+		override val instanceIsUsable: UncertainBoolean = false
+		override val instanceShouldBeUsed: UncertainBoolean = false
+		override val instanceMayBecomeUsable: UncertainBoolean = false
 	}
 	
 	/**
@@ -93,8 +102,9 @@ object InstanceState
 	case object Restarting extends InstanceState
 	{
 		override val keys: Seq[String] = Vector("scheduling", "rebooting", "recycling")
-		override val instanceIsUsable: Boolean = true
-		override val instanceShouldBeUsed: Boolean = false
+		override val instanceIsUsable: UncertainBoolean = UncertainBoolean
+		override val instanceShouldBeUsed: UncertainBoolean = false
+		override val instanceMayBecomeUsable: UncertainBoolean = UncertainBoolean
 	}
 	
 	/**
@@ -103,8 +113,9 @@ object InstanceState
 	 */
 	case class Unknown(status: String) extends InstanceState
 	{
-		override val instanceIsUsable: Boolean = true
-		override val instanceShouldBeUsed: Boolean = false
+		override val instanceIsUsable: UncertainBoolean = UncertainBoolean
+		override val instanceShouldBeUsed: UncertainBoolean = UncertainBoolean
+		override val instanceMayBecomeUsable: UncertainBoolean = UncertainBoolean
 		
 		override def keys: Seq[String] = Single(status)
 	}
