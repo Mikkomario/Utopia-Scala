@@ -17,6 +17,7 @@ import utopia.flow.async.process.{Delay, Process}
 import utopia.flow.event.listener.ChangeListener
 import utopia.flow.event.model.ChangeResponse.{Continue, Detach}
 import utopia.flow.time.Now
+import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.logging.Logger
 import utopia.flow.util.result.TryExtensions._
 import utopia.flow.view.immutable.View
@@ -298,7 +299,7 @@ class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.defa
 				terminationStartPromise.future.waitFor() match {
 					case Success((destroying, terminationFuture)) =>
 						debugLog("Termination initiated. Waiting for completion...")
-						terminationFuture.waitForResult() match {
+						terminationFuture.waitForResult(15.minutes) match {
 							case _: Response.Success[_] =>
 								debugLog("Terminated")
 								_stateP.value = Terminated(destroyed = destroying)

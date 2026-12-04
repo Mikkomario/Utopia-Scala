@@ -20,7 +20,7 @@ import utopia.flow.async.AsyncExtensions._
 import utopia.flow.async.TryFuture
 import utopia.flow.async.context.Scheduler
 import utopia.flow.async.process.ShutdownReaction.SkipDelay
-import utopia.flow.async.process.{Delay, Process, Wait}
+import utopia.flow.async.process.{Delay, Process}
 import utopia.flow.collection.CollectionExtensions._
 import utopia.flow.collection.immutable.Pair
 import utopia.flow.event.model.ChangeResponse.{Continue, Detach}
@@ -32,6 +32,7 @@ import utopia.flow.time.Now
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.StringExtensions._
 import utopia.flow.util.logging.Logger
+import utopia.flow.util.result.MayHaveFailed.AlwaysSuccess
 import utopia.flow.util.result.TryExtensions._
 import utopia.flow.util.{Env, NotEmpty}
 import utopia.flow.view.immutable.View
@@ -499,9 +500,9 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 			// Case: Instance successfully loaded => Starts hosting the service, if possible (blocks extensively)
 			// TODO: There have been issues with this process sometimes getting stuck here well beyond the timeout value.
 			//  Test whether that's the case, still (related code was adjusted).
-			if (instanceLoadedFuture.raceWith(timeoutOrStopFuture, failFast = true).waitFor()
+			if (instanceLoadedFuture.raceWith(timeoutOrStopFuture, failFast = true).waitFor(settings.setupTimeout)
 				.logWithMessage("Failure while waiting for instance to load, timeout or stop").getOrElse(false))
-				vastAiProcess.instancePointerFuture.waitForResult()
+				vastAiProcess.instancePointerFuture.waitForResult(settings.setupTimeout)
 					.flatMap { instancePointer =>
 						_loadCompletionTime = Some(Now)
 						debugLog(s"${ instancePointer.value.id }: Instance loaded")
@@ -915,17 +916,21 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 			.map { sshKey =>
 				val cleanSshKey = sshKey.stripControlCharacters
 				// Makes sure that key is attached to the rented instance
-				vastAiClient.send(GetSshKeys(instanceId, deprecationView)).mapOrFail { keysOnInstance =>
+				// Looks for the attached SSH keys to see if a new key needs to be registered
+				vastAiClient.send(GetSshKeys(instanceId, deprecationView)).flatMapOrFail { keysOnInstance =>
+					// Case: Already attached => Resolves
 					if (keysOnInstance.exists { _.publicKey ~== cleanSshKey })
-						Success("Key was already attached")
-					else {
-						val result = vastAiClient.send(AttachSshKey(instanceId, cleanSshKey, deprecationView))
-							.waitForResult()
-						debugLog(s"$instanceId: Waiting 40 more seconds in order for the SSH key to be registered on the remote device")
-						// TODO: We need a more dynamic approach
-						Wait(40.seconds)
-						result
-					}
+						Future { AlwaysSuccess("Key was already attached") }
+					// Case: Not attached => Attaches the key to the instance
+					else
+						vastAiClient.send(AttachSshKey(instanceId, cleanSshKey, deprecationView))
+							// Waits additional 40 seconds before resolving
+							// (the instance takes a while to update their keys)
+							.flatMapSuccess { message =>
+								// TODO: Create a more dynamic approach
+								debugLog(s"$instanceId: Waiting 40 more seconds in order for the SSH key to be registered on the remote device")
+								Delay(40.seconds)(message)
+							}
 				}
 			}
 			.flattenToFuture

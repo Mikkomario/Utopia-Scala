@@ -34,7 +34,8 @@ object AttachSshKey
 }
 
 /**
- * Attaches an SSH key to a rented instance
+ * Attaches an SSH key to a rented instance.
+ * Returns the message sent by the server.
  * @author Mikko Hilpinen
  * @since 01.03.2026, v1.5
  */
