@@ -8,8 +8,8 @@ import utopia.echo.model.request.openai.ListOpenAiModels
 import utopia.echo.model.response.openai.OpenAiModelInfo
 import utopia.echo.model.tokenization.TokenCount
 import utopia.echo.model.unit.ByteCount
-import utopia.echo.model.vastai.instance.{BasicInstanceInfo, NewInstanceFoundation, VastAiInstance}
 import utopia.echo.model.vastai.instance.offer.Offer
+import utopia.echo.model.vastai.instance.{BasicInstanceInfo, NewInstanceFoundation, VastAiInstance}
 import utopia.echo.model.vastai.settings.VastAiVllmSettings
 import utopia.echo.model.vastai.settings.VastAiVllmSettings.VastAiVllmSettingsWrapper
 import utopia.flow.async.context.Scheduler
@@ -31,15 +31,20 @@ import scala.language.implicitConversions
 
 object VastAiVllmProcess
 {
-	// ATTRIBUTES   -------------------
-	
-	val factory = VastAiVllmProcessFactory(VastAiVllmSettings.default)
-	
-	
 	// IMPLICIT -----------------------
 	
 	// Implicitly treats this object as a factory
-	implicit def objectAsFactory(o: VastAiVllmProcess.type): VastAiVllmProcessFactory = o.factory
+	implicit def objectAsFactory(o: VastAiVllmProcess.type)(implicit log: Logger): VastAiVllmProcessFactory =
+		o.withSettings(VastAiVllmSettings.default)
+		
+	
+	// OTHER    ---------------------------
+	
+	/**
+	 * @param settings Settings to apply
+	 * @return A new factory for constructing Vast AI + vLLM processes
+	 */
+	def withSettings(settings: VastAiVllmSettings) = VastAiVllmProcessFactory(settings)
 			
 	
 	// NESTED   ---------------------------
@@ -75,13 +80,12 @@ object VastAiVllmProcess
 		 *                       Optional if vLLM is started automatically by the image / template.
 		 * @param exc Implicit execution context to use
 		 * @param scheduler Implicit scheduler used
-		 * @param log Implicit logging interface used
 		 * @param vastAiClient Implicit Vast AI client interface to use
 		 * @return A new Vast AI + vLLM process (not started)
 		 */
 		def apply(selectOffer: SelectOffer, modelSize: ByteCount)
 		         (chooseSetup: (BasicInstanceInfo, Boolean) => (NewInstanceFoundation, ServiceState, TokenCount, String))
-		         (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger, vastAiClient: VastAiApiClient) =
+		         (implicit exc: ExecutionContext, scheduler: Scheduler, vastAiClient: VastAiApiClient) =
 			new VastAiVllmProcess(selectOffer, modelSize, vllmSettings)(chooseSetup)
 	}
 }
@@ -91,7 +95,7 @@ object VastAiVllmProcess
  * @param selectOffer Logic for selecting a Vast AI instance offer
  * @param modelSize Size of the used model. Used for calculating the reserved disk space.
  *                  If various model sizes are used, specify the largest.
- * @param settings Settings to apply. Default = use default settings.
+ * @param settings Settings to apply
  * @param chooseSetup A function for choosing the image or Vast AI template to use
  *                    and for determining the starting state.
  *
@@ -109,14 +113,14 @@ object VastAiVllmProcess
  * @author Mikko Hilpinen
  * @since 26.02.2026, v1.5
  */
-class VastAiVllmProcess(selectOffer: SelectOffer, modelSize: ByteCount,
-                        settings: VastAiVllmSettings = VastAiVllmSettings.default)
+class VastAiVllmProcess(selectOffer: SelectOffer, modelSize: ByteCount, settings: VastAiVllmSettings)
                        (chooseSetup: (BasicInstanceInfo, Boolean) => (NewInstanceFoundation, ServiceState, TokenCount, String))
-                       (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger,
-                        vastAiClient: VastAiApiClient)
+                       (implicit exc: ExecutionContext, scheduler: Scheduler, vastAiClient: VastAiApiClient)
 	extends VastAiServiceProcess[LlmServiceClient, (LockingRequestQueue, OpenAiModelInfo, TokenCount), OpenAiModelInfo](
 		selectOffer, modelSize + settings.additionalReservedDisk, settings.serviceSettings)
 {
+	import settings.serviceSettings.processSettings.log
+	
 	// ATTRIBUTES   ------------------------
 	
 	/**

@@ -11,6 +11,11 @@ object Cpu extends FromModelFactoryWithSchema[Cpu]
 {
 	// ATTRIBUTES   ----------------------
 	
+	/**
+	 * A placeholder value with empty and zero values.
+	 */
+	lazy val placeholder = apply("", "", ByteCount.zero, 0.0)
+	
 	override val schema: ModelDeclaration = ModelDeclaration(
 		"cpu_arch" -> StringType, "cpu_cores_effective" -> DoubleType, "cpu_ram" -> IntType)
 	

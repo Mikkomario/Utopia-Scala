@@ -1,13 +1,17 @@
 package utopia.echo.model.vastai.settings
 
-import utopia.echo.model.vastai.settings.VastAiProcessSettings.VastAiProcessSettingsFactory
+import utopia.echo.model.vastai.settings.VastAiProcessSettings.{CopyingLogger, VastAiProcessSettingsFactory}
 import utopia.flow.async.context.Scheduler
+import utopia.flow.generic.model.immutable.Model
 import utopia.flow.parse.file.FileExtensions._
 import utopia.flow.parse.file.KeptOpenWriter
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.time.{Duration, Today}
 import utopia.flow.util.Mutate
 import utopia.flow.util.logging.{Logger, SysErrLogger}
+import utopia.flow.util.StringExtensions._
+import utopia.flow.view.immutable.View
+import utopia.flow.view.immutable.caching.Lazy
 
 import java.nio.file.Path
 import scala.concurrent.ExecutionContext
@@ -16,10 +20,16 @@ object VastAiProcessSettings
 {
 	// ATTRIBUTES   ----------------------
 	
+	private lazy val _default = apply(SysErrLogger)
+	
+	
+	// COMPUTED --------------------------
+	
 	/**
-	 * Settings applied by default
+	 * @param log Implicit logging interface used
+	 * @return Settings applied by default
 	 */
-	lazy val default = apply()
+	def default(implicit log: Logger) = _default.loggingErrorsUsing(log)
 	
 	
 	// NESTED   --------------------------
@@ -52,6 +62,11 @@ object VastAiProcessSettings
 		 */
 		def terminatingUncertainStatesAfter(uncertainStateTimeout: Duration): Repr
 		
+		/**
+		 * @param logger Primary logging interface to use
+		 * @return A copy of these settings using the specified logging interface for error-logging
+		 */
+		def loggingErrorsUsing(logger: Logger): Repr
 		/**
 		 * Enables debug logging
 		 * @param writer Interface for making debug log entries. None if debug logging should be disabled.
@@ -135,6 +150,8 @@ object VastAiProcessSettings
 			mapProcessSettings { _.withMaxStatusCheckFailures(maxFailures) }
 		override def terminatingUncertainStatesAfter(uncertainStateTimeout: Duration): Repr =
 			mapProcessSettings { _.terminatingUncertainStatesAfter(uncertainStateTimeout) }
+		override def loggingErrorsUsing(logger: Logger): Repr =
+			mapProcessSettings { _.loggingErrorsUsing(logger) }
 		override def debugLoggingWith(writer: Option[KeptOpenWriter]): Repr =
 			mapProcessSettings { _.debugLoggingWith(writer) }
 		
@@ -147,29 +164,79 @@ object VastAiProcessSettings
 		 */
 		def mapProcessSettings(f: Mutate[VastAiProcessSettings]) = withSettings(f(processSettings))
 	}
+	
+	/**
+	 * A logger that wraps another instance and copies log entries to the debug log, also.
+	 * @param delegate The primary wrapped logger instance
+	 * @param debugLog Debug logging interface
+	 */
+	private class CopyingLogger(delegate: Logger, debugLog: KeptOpenWriter) extends Logger
+	{
+		override def apply(error: Option[Throwable], message: String, details: Model): Unit = {
+			// Performs the primary logging
+			delegate(error, message, details)
+			// Copies to the debug log
+			debugLog { writer =>
+				error match {
+					case Some(error) =>
+						writer.println(s"${ message.appendIfNotEmpty(": ") }${ error.getClass.getSimpleName }: ${
+							error.getLocalizedMessage }")
+					case None =>
+						if (message.nonEmpty)
+							writer.println(message)
+				}
+				if (details.hasNonEmptyValues) {
+					writer.println("Details:")
+					details.nonEmptyPropertiesIterator.foreach { prop =>
+						writer.println(s"- ${ prop.name }: ${ prop.value.toString }")
+					}
+				}
+			}
+		}
+	}
 }
 
 /**
  * Settings for controlling how a Vast AI process functions
+ * @param mainLogger Primary logging interface used for recording errors and warnings
  * @param statusCheckInterval Interval between instance status updates
  * @param maxStatusCheckFailures Maximum number of consecutive instance status check failures before the
  *                               instance gets terminated / destroyed. None if unlimited.
  * @param uncertainStatusTimeout Timeout for uncertain instance states. If an instance is in an uncertain state
  *                               for this long while loading, the loading is considered to have failed.
  * @param debugLogger Debug-logging interface used. None if no debug-logging is performed.
- *  @author Mikko Hilpinen
+ * @author Mikko Hilpinen
  * @since 04.12.2026, v1.6
  */
-case class VastAiProcessSettings(statusCheckInterval: Duration = 10.seconds,
+case class VastAiProcessSettings(private val mainLogger: Logger, statusCheckInterval: Duration = 10.seconds,
                                  maxStatusCheckFailures: Option[Int] = Some(5),
                                  uncertainStatusTimeout: Duration = 1.minutes,
                                  debugLogger: Option[KeptOpenWriter] = None)
 	extends VastAiProcessSettingsFactory[VastAiProcessSettings]
 {
+	// ATTRIBUTES   ---------------------------
+	
+	private val loggerView = debugLogger match {
+		case Some(debugLog) => Lazy { new CopyingLogger(mainLogger, debugLog) }
+		case None => View.fixed(mainLogger)
+	}
+	
+	
+	// COMPUTED -------------------------------
+	
+	/**
+	 * @return The logging interface to use. Copies all entries to the debug log, if applicable.
+	 */
+	implicit def log: Logger = loggerView.value
+	
+	
+	// IMPLEMENTED  ---------------------------
+	
 	override def updatingStatusEvery(interval: Duration): VastAiProcessSettings = copy(statusCheckInterval = interval)
 	override def withMaxStatusCheckFailures(maxFailures: Option[Int]): VastAiProcessSettings =
 		copy(maxStatusCheckFailures = maxFailures)
 	override def terminatingUncertainStatesAfter(uncertainStateTimeout: Duration): VastAiProcessSettings =
 		copy(uncertainStatusTimeout = uncertainStateTimeout)
+	override def loggingErrorsUsing(logger: Logger): VastAiProcessSettings = copy(mainLogger = logger)
 	override def debugLoggingWith(writer: Option[KeptOpenWriter]): VastAiProcessSettings = copy(debugLogger = writer)
 }

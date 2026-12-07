@@ -99,6 +99,7 @@
 - Added approximate equality functions for **Instant**s
 - Added **DividingIterator**, **WithoutIndexIterator**, **AppendIfDistinctIterator** and **DropCommonPrefixIterator**
 - Added **ReducingIterator**
+- Added **CommonDateFormats** object
 ### New methods
 - **ActionQueue**
   - Added `.currentSize`

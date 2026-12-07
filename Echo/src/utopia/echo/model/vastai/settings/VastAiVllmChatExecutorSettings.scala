@@ -9,14 +9,20 @@ import utopia.echo.model.vastai.settings.VastAiVllmSettings.{VastAiVllmSettingsF
 import utopia.flow.time.Duration
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.Mutate
+import utopia.flow.util.logging.Logger
 
 import scala.language.implicitConversions
 
 object VastAiVllmChatExecutorSettings
 {
-	// ATTRIBUTES   --------------------------
+	// COMPUTED   --------------------------
 	
-	lazy val default = apply()
+	/**
+	 * @param log Implicit logging interface
+	 * @return Settings used by default
+	 */
+	def default(implicit log: Logger) =
+		apply(VastAiVllmSettings.default.withLabel("chat-executor"))
 	
 	
 	// IMPLICIT ------------------------------
@@ -421,7 +427,7 @@ object VastAiVllmChatExecutorSettings
  * @author Mikko Hilpinen
  * @since 05.11.2026, v1.6
  */
-case class VastAiVllmChatExecutorSettings(vllmSettings: VastAiVllmSettings = VastAiVllmSettings.default.withLabel("chat-executor"),
+case class VastAiVllmChatExecutorSettings(vllmSettings: VastAiVllmSettings,
                                           coreInstanceCount: Int = 1, maxInstanceCount: Int = 4,
                                           stopInstanceCount: Int = 0,
                                           instanceActivationQueueSizeThreshold: Int = 24,

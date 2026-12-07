@@ -7,7 +7,7 @@ import utopia.annex.model.response.{RequestFailure, RequestResult, Response}
 import utopia.disciple.controller.Gateway
 import utopia.echo.controller.chat.BufferingChatRequestExecutor
 import utopia.echo.controller.client.VastAiApiClient
-import utopia.echo.controller.vastai.vllm.VastAiVllmChatExecutor.{maxRetries, timestampFormat}
+import utopia.echo.controller.vastai.vllm.VastAiVllmChatExecutor.maxRetries
 import utopia.echo.controller.vastai.{InstanceReuseLogic, SelectOffer}
 import utopia.echo.model.enumeration.ModelParameter.ContextTokens
 import utopia.echo.model.enumeration.ServiceState
@@ -51,7 +51,6 @@ import utopia.flow.view.mutable.{Pointer, Settable}
 
 import java.net.ServerSocket
 import java.time.Instant
-import java.time.format.DateTimeFormatter
 import scala.concurrent.{ExecutionContext, Future, Promise}
 import scala.language.implicitConversions
 import scala.util.{Failure, Success, Try}
@@ -62,15 +61,21 @@ object VastAiVllmChatExecutor
 	
 	private val maxRetries = 8
 	
-	private val timestampFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
-	
-	val factory = new VastAiVllmChatExecutorFactory(VastAiVllmChatExecutorSettings.default)
-	
 	
 	// IMPLICIT    ------------------------
 	
 	// Implicitly treats this object as a factory
-	implicit def objectAsFactory(o: VastAiVllmChatExecutor.type): VastAiVllmChatExecutorFactory = o.factory
+	implicit def objectAsFactory(o: VastAiVllmChatExecutor.type)(implicit log: Logger): VastAiVllmChatExecutorFactory =
+		o.withSettings(VastAiVllmChatExecutorSettings.default)
+	
+	
+	// OTHER    -------------------------------
+	
+	/**
+	 * @param settings Settings to apply
+	 * @return A factory for constructing new processors
+	 */
+	def withSettings(settings: VastAiVllmChatExecutorSettings) = new VastAiVllmChatExecutorFactory(settings)
 			
 	
 	// NESTED   -------------------------------
@@ -108,13 +113,11 @@ object VastAiVllmChatExecutor
 		 * @param exc Implicit execution context
 		 * @param scheduler Implicit Scheduler
 		 * @param vastAiClient Implicit Vast AI -interfacing client
-		 * @param log Implicit logging implementation
 		 * @return A new chat-executor
 		 */
 		def apply(selectOffer: SelectOffer, modelSize: LlmVramUse, assumedVram: ByteCount)
 		         (chooseSetup: (BasicInstanceInfo, TokenCount, Boolean) => (NewInstanceFoundation, ServiceState, String))
-		         (implicit exc: ExecutionContext, scheduler: Scheduler, vastAiClient: VastAiApiClient,
-		          log: Logger) =
+		         (implicit exc: ExecutionContext, scheduler: Scheduler, vastAiClient: VastAiApiClient) =
 			new VastAiVllmChatExecutor(selectOffer, modelSize, assumedVram, executorSettings)(chooseSetup)
 	}
 }
@@ -126,7 +129,7 @@ object VastAiVllmChatExecutor
  *                              If multiple models are used, the size of the largest model should be returned.
  * @param assumedVram VRAM amount assumed before any instances have been reserved.
  *                    Used for calculating the default maximum context size.
- * @param settings Applied settings. Default = use default settings.
+ * @param settings Applied settings
  * @param chooseSetup A function for choosing the image or Vast AI template to use
  *                    and for specifying vLLM-related settings.
  *
@@ -142,17 +145,17 @@ object VastAiVllmChatExecutor
  *                       Optional if vLLM is started automatically by the image / template.
  * @param exc Implicit execution context
  * @param vastAiClient Implicit Vast AI -interfacing client
- * @param log Implicit logging implementation
  * @author Mikko Hilpinen
  * @since 03.03.2026, v1.5
  */
 class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: LlmVramUse, assumedVram: ByteCount,
-                             settings: VastAiVllmChatExecutorSettings = VastAiVllmChatExecutorSettings.default)
+                             settings: VastAiVllmChatExecutorSettings)
                             (chooseSetup: (BasicInstanceInfo, TokenCount, Boolean) => (NewInstanceFoundation, ServiceState, String))
-                            (implicit exc: ExecutionContext, scheduler: Scheduler, vastAiClient: VastAiApiClient,
-                             log: Logger)
+                            (implicit exc: ExecutionContext, scheduler: Scheduler, vastAiClient: VastAiApiClient)
 	extends BufferingChatRequestExecutor[BufferedOpenAiReply] with Breakable
 {
+	import settings.vllmSettings.serviceSettings.processSettings.log
+	
 	// ATTRIBUTES   -----------------------
 	
 	private val gateway = Gateway(maxConnectionsPerRoute = settings.maxConnectionsPerInstance,
@@ -904,7 +907,6 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 		}
 		processorsP :+= new Processor(process)
 		debugLog(s"Now at ${ processors.size } instance processes")
-		process.runAsync()
 		
 		// Updates the usableClients when API hosting starts or ends
 		process.usableClientPointer.addListener { e =>
@@ -943,6 +945,9 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 			}
 			process.recordFuture.foreach(recorder.onProcessCompleted)
 		}
+		
+		// After adding process listeners, starts the process
+		process.runAsync()
 		
 		// The next instance may be acquired once the process is in loading state / instance has been acquired
 		process.detailedStatePointer
@@ -1077,7 +1082,7 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 		
 	private def debugLog(entry: => String) = debugLogger.foreach { debugLogUsing(_, entry) }
 	private def debugLogUsing(logger: KeptOpenWriter, entry: String) =
-		logger { _.println(s"${ Now.toLocalTime.format(timestampFormat) }: $entry") }
+		logger { _.println(s"${ Now.toLocalTime.toStringWithSeconds }: $entry") }
 	
 	
 	// NESTED   ---------------------------

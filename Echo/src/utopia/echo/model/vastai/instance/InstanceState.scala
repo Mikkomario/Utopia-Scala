@@ -47,8 +47,13 @@ object InstanceState
 	 * @return Instance state that matches that status string
 	 */
 	def forStatus(status: String) = {
-		val lower = status.toLowerCase
-		knownValues.find { _.keys.contains(lower) }.getOrElse { Unknown(lower) }
+		// Case: No information => Undefined
+		if (status.isEmpty)
+			Undefined
+		else {
+			val lower = status.toLowerCase
+			knownValues.find { _.keys.contains(lower) }.getOrElse { Unknown(lower) }
+		}
 	}
 	
 	
@@ -59,7 +64,7 @@ object InstanceState
 	 */
 	case object Loading extends InstanceState
 	{
-		override val keys: Seq[String] = Vector("loading", "creating", "")
+		override val keys: Seq[String] = Vector("loading", "creating")
 		override val instanceIsUsable: UncertainBoolean = false
 		override val instanceShouldBeUsed: UncertainBoolean = false
 		override val instanceMayBecomeUsable: UncertainBoolean = true
@@ -118,5 +123,16 @@ object InstanceState
 		override val instanceMayBecomeUsable: UncertainBoolean = UncertainBoolean
 		
 		override def keys: Seq[String] = Single(status)
+	}
+	
+	/**
+	 * Status used when no information is received
+	 */
+	case object Undefined extends InstanceState
+	{
+		override val keys: Seq[String] = Single("")
+		override val instanceIsUsable: UncertainBoolean = UncertainBoolean
+		override val instanceShouldBeUsed: UncertainBoolean = UncertainBoolean
+		override val instanceMayBecomeUsable: UncertainBoolean = UncertainBoolean
 	}
 }

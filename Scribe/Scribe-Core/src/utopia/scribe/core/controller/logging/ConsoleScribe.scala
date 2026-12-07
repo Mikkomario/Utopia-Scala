@@ -8,14 +8,13 @@ import utopia.flow.parse.BufferedPrintWriter
 import utopia.flow.parse.file.FileExtensions._
 import utopia.flow.parse.file.KeptOpenWriter
 import utopia.flow.time.TimeExtensions._
-import utopia.flow.time.{Duration, Now, Today}
+import utopia.flow.time.{CommonDateFormats, Duration, Now, Today}
 import utopia.flow.util.StringExtensions._
 import utopia.flow.util.Use
 import utopia.flow.util.logging.{Logger, SysErrLogger}
 import utopia.flow.util.result.TryExtensions._
 import utopia.flow.view.mutable.async.Volatile
 import utopia.flow.view.mutable.caching.DeprecatingLazy
-import utopia.scribe.core.controller.logging.ConsoleScribe.timeFormat
 import utopia.scribe.core.model.cached.logging.RecordableError
 import utopia.scribe.core.model.enumeration.Severity
 import utopia.scribe.core.model.enumeration.Severity.Warning
@@ -23,18 +22,12 @@ import utopia.scribe.core.model.enumeration.Severity.Warning
 import java.io.OutputStreamWriter
 import java.nio.file.Path
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import scala.concurrent.ExecutionContext
 import scala.io.Codec
 
 // TODO: Add factory-based constructors
 object ConsoleScribe
 {
-	// ATTRIBUTES   -------------------------
-	
-	private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
-	
-	
 	// OTHER    -----------------------------
 	
 	/**
@@ -160,7 +153,7 @@ class ConsoleScribe(override val context: String, bundleDuration: Duration = 5.s
 		
 		// Checks whether to bundle the entries together
 		if (error.isDefined || bundleDuration.ifFinite.exists { duration > _ })
-			out.println(s"\n${ timeFormat.format(time) }: $baseHeader")
+			out.println(s"\n${ CommonDateFormats.timeSeconds.format(time) }: $baseHeader")
 		else
 			out.println(s"$baseHeader (${ duration.description })")
 		

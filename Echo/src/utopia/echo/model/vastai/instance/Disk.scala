@@ -10,6 +10,11 @@ object Disk extends FromModelFactoryWithSchema[Disk]
 {
 	// ATTRIBUTES   ---------------------
 	
+	/**
+	 * A placeholder instance with empty and zero values
+	 */
+	lazy val placeholder = apply(ByteCount.zero, ByteCount.zero)
+	
 	override val schema: ModelDeclaration = ModelDeclaration("disk_bw" -> IntType, "disk_space" -> IntType)
 	
 	

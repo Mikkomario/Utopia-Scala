@@ -5,7 +5,7 @@ import utopia.disciple.model.response.{Response, StreamedResponse}
 import utopia.flow.async.context.CloseHook
 import utopia.flow.collection.CollectionExtensions._
 import utopia.flow.collection.immutable.Empty
-import utopia.flow.time.Now
+import utopia.flow.time.{CommonDateFormats, Now}
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.logging.{Logger, SysErrLogger}
 import utopia.flow.view.mutable.async.Volatile
@@ -55,7 +55,6 @@ class AccessLogger(logger: Logger)(implicit exc: ExecutionContext) extends Reque
 {
 	// ATTRIBUTES   ----------------------------
 	
-	private lazy val withSecondsFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
 	private lazy val secondsFormat = DateTimeFormatter.ofPattern("ss")
 	
 	private val queue = Volatile.seq[(Request, AssignableOnce[(Try[Response], Instant)], Instant)]()
@@ -131,11 +130,13 @@ class AccessLogger(logger: Logger)(implicit exc: ExecutionContext) extends Reque
 		lazy val localResponseTime = responseTime.toLocalTime
 		val timePart = {
 			if (requestDuration < 1.seconds)
-				localRequestTime.format(withSecondsFormat)
+				localRequestTime.format(CommonDateFormats.timeSeconds)
 			else if (requestDuration < 1.minutes && localRequestTime.getMinute == localResponseTime.getMinute)
-				s"${ localRequestTime.format(withSecondsFormat) }-${ localResponseTime.format(secondsFormat) }"
+				s"${ localRequestTime.format(CommonDateFormats.timeSeconds) }-${
+					localResponseTime.format(secondsFormat) }"
 			else
-				s"${ localRequestTime.format(withSecondsFormat) } - ${ localResponseTime.format(withSecondsFormat) }"
+				s"${ localRequestTime.format(CommonDateFormats.timeSeconds) } - ${
+					localResponseTime.format(CommonDateFormats.timeSeconds) }"
 		}
 		val requestPart = s"$timePart: ${ request.method } ${ request.requestUri }"
 		response match {

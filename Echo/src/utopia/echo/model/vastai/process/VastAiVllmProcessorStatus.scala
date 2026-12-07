@@ -31,6 +31,7 @@ object VastAiVllmProcessorStatus
  * @author Mikko Hilpinen
  * @since 19.03.2026, v1.6
  */
+// TODO: Add last update timestamp information to instance status
 case class VastAiVllmProcessorStatus(phase: VastAiServicePhase, instanceStatus: Option[InstanceStatus],
                                      active: RequestCount, pending: RequestCount, maxContextSize: TokenCount,
                                      started: Instant, lastRequestTime: Instant, lastPendingStarted: Instant,

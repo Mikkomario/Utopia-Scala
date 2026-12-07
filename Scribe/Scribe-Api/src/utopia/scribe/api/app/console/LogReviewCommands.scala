@@ -7,7 +7,7 @@ import utopia.flow.generic.casting.ValueConversions._
 import utopia.flow.generic.model.mutable.DataType.{DurationType, InstantType, IntType, StringType}
 import utopia.flow.parse.string.Regex
 import utopia.flow.time.TimeExtensions._
-import utopia.flow.time.{Now, Today}
+import utopia.flow.time.{CommonDateFormats, Now, Today}
 import utopia.flow.util.StringExtensions._
 import utopia.flow.util.console.ConsoleExtensions._
 import utopia.flow.util.console.{ArgumentSchema, Command}
@@ -74,7 +74,7 @@ class LogReviewCommands(implicit log: Logger)
 	private lazy val otherMonthDateFormat = DateTimeFormatter.ofPattern("dd.MM")
 	private lazy val otherDayDateFormat = DateTimeFormatter.ofPattern("dd. HH:mm")
 	private lazy val recentDayDateFormat = DateTimeFormatter.ofPattern("HH:mm")
-	private lazy val sameDayDateFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
+	private val sameDayDateFormat = CommonDateFormats.timeSeconds
 	
 	// Tracks program state in separate pointers
 	

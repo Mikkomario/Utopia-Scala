@@ -6,25 +6,16 @@ import utopia.flow.generic.model.immutable.Model
 import utopia.flow.parse.file.FileExtensions._
 import utopia.flow.parse.file.KeptOpenWriter
 import utopia.flow.time.TimeExtensions._
-import utopia.flow.time.{Now, Today}
+import utopia.flow.time.{Duration, Now, Today}
 import utopia.flow.util.result.TryExtensions._
-import utopia.flow.util.logging.FileLogger.dateTimeFormat
 import utopia.flow.view.mutable.Pointer
 import utopia.flow.view.mutable.caching.DeprecatingLazy
 
+import java.io.PrintWriter
 import java.nio.file.Path
 import java.time.Instant
-import java.time.format.DateTimeFormatter
 import scala.concurrent.ExecutionContext
-import utopia.flow.time.Duration
-
-import java.io.PrintWriter
 import scala.io.Codec
-
-object FileLogger
-{
-	private val dateTimeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
-}
 
 /**
  * A logger implementation that writes to a file
@@ -75,7 +66,7 @@ class FileLogger(private var dir: Path = "log", groupDuration: Duration = Durati
 			if (now - lastLogTime < groupDuration)
 				message
 			else
-				s"\n${now.toLocalTime.format(dateTimeFormat)}: $message"
+				s"\n${now.toLocalTime.toStringWithSeconds}: $message"
 		}
 		// Prints to the file
 		val fileWriteResult = writer { w =>

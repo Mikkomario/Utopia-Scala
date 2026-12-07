@@ -1,9 +1,20 @@
 package utopia.echo.model.vastai.instance
 
+import utopia.echo.model.vastai.instance.InstanceState.Undefined
 import utopia.flow.util.StringExtensions._
 
 object ParsedInstanceStatus
 {
+	// ATTRIBUTES   ------------------
+	
+	/**
+	 * A placeholder value to use when no other information is available
+	 */
+	val undefined = apply(Undefined, "")
+	
+	
+	// OTHER    ----------------------
+	
 	/**
 	 * @param state An instance state
 	 * @return Instance status based on that state

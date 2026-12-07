@@ -9,6 +9,14 @@ object MachineCost extends FromModelFactoryWithSchema[MachineCost]
 {
 	// ATTRIBUTES   --------------------
 	
+	/**
+	 * A machine cost entry with all zero values
+	 */
+	lazy val zero = {
+		val z = 0.0
+		apply(z, z, z, z, z, isBid = false)
+	}
+	
 	override val schema: ModelDeclaration = ModelDeclaration("dph_base" -> DoubleType, "dph_total" -> DoubleType,
 		"storage_cost" -> DoubleType, "vram_costperhour" -> DoubleType)
 	

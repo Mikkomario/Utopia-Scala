@@ -24,6 +24,12 @@ object VastAiInstance extends FromModelFactory[VastAiInstance]
 {
 	// ATTRIBUTES   ----------------------
 	
+	/**
+	 * A placeholder instance with empty, undefined, default and zero values
+	 */
+	lazy val placeholder = apply(-1, BasicInstanceInfo.placeholder, InstanceStatus.undefined, Duration.zero,
+		Duration.zero, ImageDetails.placeholder, timestamp = Instant.EPOCH)
+	
 	private val schema = ModelDeclaration("client_run_time" -> DoubleType, "host_run_time" -> DoubleType)
 	
 	

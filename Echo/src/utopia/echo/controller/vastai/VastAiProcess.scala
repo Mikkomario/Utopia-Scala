@@ -16,6 +16,8 @@ import utopia.flow.async.process.ShutdownReaction.SkipDelay
 import utopia.flow.async.process.{Delay, Process}
 import utopia.flow.event.listener.ChangeListener
 import utopia.flow.event.model.ChangeResponse.{Continue, Detach}
+import utopia.flow.generic.casting.ValueConversions._
+import utopia.flow.generic.model.immutable.Model
 import utopia.flow.time.Now
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.logging.Logger
@@ -32,22 +34,24 @@ import scala.util.{Failure, Success, Try}
 
 object VastAiProcess
 {
-	// ATTRIBUTES   ------------------------
-	
-	/**
-	 * A factory for constructing new processes. Applies the default settings.
-	 */
-	val factory = VastAiProcessFactory()
-	
-	
 	// IMPLICIT ----------------------------
 	
-	implicit def objectAsFactory(o: VastAiProcess.type): VastAiProcessFactory = o.factory
+	implicit def objectAsFactory(o: VastAiProcess.type)(implicit log: Logger): VastAiProcessFactory =
+		o.withSettings(VastAiProcessSettings.default)
+		
+	
+	// OTHER    ---------------------------
+	
+	/**
+	 * @param settings Settings to apply
+	 * @return A factory for constructing new process instances
+	 */
+	def withSettings(settings: VastAiProcessSettings) = VastAiProcessFactory(settings)
 			
 	
 	// NESTED   ---------------------------
 	
-	case class VastAiProcessFactory(settings: VastAiProcessSettings = VastAiProcessSettings.default,
+	case class VastAiProcessFactory(settings: VastAiProcessSettings,
 	                                shouldDestroy: VastAiInstance => Boolean = { _ => true },
 	                                startImmediately: Boolean = false)
 		extends VastAiProcessSettingsWrapper[VastAiProcessFactory]
@@ -87,15 +91,13 @@ object VastAiProcess
 		 *                        May yield a failure, in which case this process terminates in state [[Failed]].
 		 * @param exc Implicit execution context
 		 * @param scheduler Implicit scheduler
-		 * @param log Implicit logging interface for error-logging.
-		 *            Notice that debug-logging is executed through a separate interface.
 		 * @param client Implicit Vast AI API client
 		 * @return A new Vast AI process
 		 */
 		def apply(acquireInstance: Flag => Future[Try[Int]])
-		         (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger, client: VastAiApiClient) =
+		         (implicit exc: ExecutionContext, scheduler: Scheduler, client: VastAiApiClient) =
 		{
-			val process = new VastAiProcess(settings)(acquireInstance)(shouldDestroy)
+			val process = new VastAiProcess(settings)(acquireInstance)(shouldDestroy)(exc, scheduler, client)
 			if (startImmediately)
 				process.runAsync()
 			process
@@ -118,11 +120,13 @@ object VastAiProcess
  * @author Mikko Hilpinen
  * @since 25.02.2026, v1.5
  */
-class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.default)
+class VastAiProcess(settings: VastAiProcessSettings)
                    (acquireInstance: Flag => Future[Try[Int]])(shouldDestroy: VastAiInstance => Boolean = { _ => true })
-                   (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger, client: VastAiApiClient)
-	extends Process(shutdownReaction = Some(SkipDelay))
+                   (implicit exc: ExecutionContext, scheduler: Scheduler, client: VastAiApiClient)
+	extends Process(shutdownReaction = Some(SkipDelay))(exc, settings.log)
 {
+	import settings.log
+	
 	// ATTRIBUTES   -------------------------
 	
 	override protected val isRestartable: Boolean = true
@@ -171,6 +175,8 @@ class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.defa
 	 * Stops changing once set, or if the instance is stopped instead of destroyed.
 	 */
 	val destroyedFlag = _destroyedFlag.view
+	
+	private var successfulConsecutiveInstanceStatusChecks = 0
 	
 	
 	// INITIAL CODE -------------------------
@@ -242,7 +248,7 @@ class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.defa
 				}
 				else {
 					// Prepares to terminate this contract if this process is requested to stop
-					hurryFlag.addListener(terminateOnStop)
+					hurryFlag.addListenerAndSimulateEvent(false)(terminateOnStop)
 					
 					// Sets up the instance in the background
 					// Attempts to retrieve the instance multiple times, in case of {"instances": null} result
@@ -335,6 +341,7 @@ class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.defa
 	private def monitorInstance(instanceId: Int, instanceP: Pointer[VastAiInstance], previousFailures: Int = 0)
 	                           (terminate: () => Unit): Future[Unit] =
 	{
+		val rawResponseP = Volatile(Model.empty)
 		// Waits for a while, then requests the latest instance status
 		Delay
 			.future(settings.statusCheckInterval) {
@@ -344,8 +351,15 @@ class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.defa
 					Future.successful(None)
 				}
 				// Case: Not yet finished => Checks the instance's status
-				else
-					client.send(ShowInstance(instanceId, deprecationView = View { state.isFinal })).map { Some(_) }
+				else {
+					if (successfulConsecutiveInstanceStatusChecks < 3)
+						debugLog("Pulling instance status")
+					val requestDeprecates = Now.toInstant + 30.seconds
+					client
+						.send(ShowInstance.updatingInputPointer(instanceId, rawResponseP,
+							deprecationView = View { state.isFinal || requestDeprecates.isPast }))
+						.map { Some(_) }
+				}
 			}
 			.flatMap {
 				// Case: No further monitoring was necessary
@@ -353,9 +367,27 @@ class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.defa
 				
 				// Case: Status successfully acquired => Updates the state & instance pointers, if appropriate
 				case Some(Response.Success(instance, _, _)) =>
-					instanceP.value = instance
+					val previousState = instanceP.getAndSet(instance)
+					val currentStatus = instance.status
+					val updatedState = _stateP.tryUpdate { _.withInstanceStatus(currentStatus) }
+					
+					// Logs, if needed
+					if (currentStatus.values.exists { status => status.value.instanceIsUsable.isUncertain }) {
+						successfulConsecutiveInstanceStatusChecks = 0
+						log("Received an uncertain instance status", Model.from(
+							"instanceId" -> instanceId, "input" -> rawResponseP.value, "parsed" -> currentStatus))
+					}
+					else {
+						successfulConsecutiveInstanceStatusChecks += 1
+						if (successfulConsecutiveInstanceStatusChecks <= 3)
+							debugLog(s"Instance status received ($successfulConsecutiveInstanceStatusChecks). Now: $currentStatus")
+					}
+					if (previousState.status.actual != currentStatus.actual)
+						debugLog(s"Instance status updated from ${ previousState.status.actual } to ${
+							currentStatus.actual }")
+					
 					// Case: Should continue monitoring => Schedules the next iteration
-					if (_stateP.tryUpdate { _.withInstanceStatus(instance.status) })
+					if (updatedState)
 						monitorInstance(instanceId, instanceP)(terminate)
 					// Case: Terminated => Finishes this loop
 					else {
@@ -384,7 +416,7 @@ class VastAiProcess(settings: VastAiProcessSettings = VastAiProcessSettings.defa
 				case Some(instanceId) => s"instance #$instanceId: "
 				case None => ""
 			}
-			writer.println(s"${ Now.toLocalTime }: $instanceStr$entry")
+			writer.println(s"${ Now.toLocalTime.toStringWithSeconds }: $instanceStr$entry")
 		}
 	}
 }

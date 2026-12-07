@@ -1,6 +1,7 @@
 package utopia.echo.model.vastai.instance
 
 import utopia.echo.model.vastai.instance.offer.RunType
+import utopia.flow.collection.immutable.Empty
 import utopia.flow.generic.factory.FromModelFactory
 import utopia.flow.generic.model.immutable.ModelDeclaration
 import utopia.flow.generic.model.mutable.DataType.StringType
@@ -11,6 +12,11 @@ import scala.util.Try
 object ImageDetails extends FromModelFactory[ImageDetails]
 {
 	// ATTRIBUTES   ---------------------
+	
+	/**
+	 * A placeholder instance
+	 */
+	lazy val placeholder = apply("", Empty, RunType.Ssh)
 	
 	private val schema = ModelDeclaration("image_uuid" -> StringType, "image_runtype" -> StringType)
 	

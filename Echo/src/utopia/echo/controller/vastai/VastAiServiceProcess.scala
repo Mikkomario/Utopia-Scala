@@ -31,7 +31,6 @@ import utopia.flow.parse.string.StringFrom
 import utopia.flow.time.Now
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.StringExtensions._
-import utopia.flow.util.logging.Logger
 import utopia.flow.util.result.MayHaveFailed.AlwaysSuccess
 import utopia.flow.util.result.TryExtensions._
 import utopia.flow.util.{Env, NotEmpty}
@@ -67,7 +66,7 @@ object VastAiServiceProcess
  * A process for setting up and managing a vLLM server on a rented Vast AI instance
  * @param selectOffer Logic for selecting a Vast AI instance offer
  * @param requiredDiskSpace Amount of disk space that should be reserved on the rented Vast AI instances.
- * @param settings Applied service settings. Default = use the default settings.
+ * @param settings Applied service settings.
  * @tparam Service Type of the internal service hosted
  * @tparam Client Type of the exposed client interface
  * @tparam R Type of successful test connection results. These are acquired during the setup phase.
@@ -76,11 +75,13 @@ object VastAiServiceProcess
  */
 // TODO: Add separate timeout for individual status phases (i.e. if keeps at same status for >X minutes, fail)
 abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer, requiredDiskSpace: ByteCount,
-                                                        settings: VastAiServiceSettings = VastAiServiceSettings.default)
+                                                        settings: VastAiServiceSettings)
                                                        (implicit exc: ExecutionContext, scheduler: Scheduler,
-                                                        log: Logger, vastAiClient: VastAiApiClient)
-	extends Process(shutdownReaction = Some(SkipDelay))
+                                                        vastAiClient: VastAiApiClient)
+	extends Process(shutdownReaction = Some(SkipDelay))(exc, settings.processSettings.log)
 {
+	import settings.processSettings.log
+	
 	// ATTRIBUTES   ------------------------
 	
 	override protected val isRestartable: Boolean = false
@@ -472,7 +473,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 					takenMachineIdsP.update { _ + machineId }
 					stateP.value = InstanceLoading(instance)
 					// Starts tracking the instance state
-					instance.instancePointer.addListener { e =>
+					instance.instancePointer.addListenerAndSimulateEvent(VastAiInstance.placeholder) { e =>
 						stateP.update { _.atInstanceState(e.newValue) }
 						// If the instance goes offline or disconnects, stops this process immediately
 						val status = e.newValue.status
@@ -530,7 +531,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 				Failure(new IllegalStateException("No API was hosted - reason unknown"))
 			}
 			// Queues the stopping state once the underlying instance is actually being stopped or destroyed
-			vastAiProcess.detailedStatePointer.addListener { stateChange =>
+			vastAiProcess.detailedStatePointer.addListenerAndSimulateEvent(NotStarted) { stateChange =>
 				// Checks whether the instance is being stopped or destroyed, or whether it's still running
 				val stoppingDetails = stateChange.newValue match {
 					// Case: Stopping (expected) => Prepares to enter StoppingInstance phase
@@ -676,7 +677,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 							stateP.value = StoppingService(instancePointer.value, pendingRequestsP.value,
 								timedOut = hasTimedOut)
 							// Includes the pending request count in the state during this phase
-							pendingRequestsP.addListener { e =>
+							pendingRequestsP.addListenerAndSimulateEvent(-1) { e =>
 								debugLog(s"${ instancePointer.value.id }: ${
 									e.newValue } more request to process before shutdown")
 								stateP.mutate {

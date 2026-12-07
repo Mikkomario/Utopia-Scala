@@ -170,6 +170,11 @@ object TimeExtensions
 		@deprecated("Renamed to .isFuture", "v2.2")
 		def isInFuture = isFuture
 		
+		/**
+		 * @return A string that represents this instant's local time in hours, minutes and seconds (HH:mm:ss)
+		 */
+		def toLocalTimeString = toLocalDateTime.toTimeString
+		
 		
 		// IMPLEMENTED  ----------------------
 		
@@ -245,6 +250,12 @@ object TimeExtensions
 		  * @return Converts this date time to an instant. Expects this date time to be in system default zone
 		  */
 		def toInstantInDefaultZone = d.toInstant(ZoneId.systemDefault().getRules.getOffset(d))
+		
+		/**
+		 * @return A string that represents the time portion of this date-time instance.
+		 *         Includes hours, minutes and seconds (HH:mm:ss).
+		 */
+		def toTimeString = CommonDateFormats.timeSeconds.format(d)
 		
 		
 		// IMPLEMENTED  --------------------------
@@ -488,6 +499,11 @@ object TimeExtensions
 			else
 				t.toNanoOfDay.nanos
 		}
+		
+		/**
+		 * @return A string representing this timestamp, including hours, minutes and seconds (HH:mm:ss).
+		 */
+		def toStringWithSeconds = CommonDateFormats.timeSeconds.format(t)
 		
 		
 		// IMPLEMENTED  ------------------

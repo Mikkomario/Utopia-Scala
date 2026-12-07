@@ -11,6 +11,11 @@ object Gpu extends FromModelFactoryWithSchema[Gpu]
 {
 	// ATTRIBUTES   ---------------------
 	
+	/**
+	 * A placeholder instance with empty and zero values
+	 */
+	lazy val placeholder = apply("", "", "", 0.0, 0.0, ByteCount.zero, hasActiveDisplay = false)
+	
 	override val schema: ModelDeclaration = ModelDeclaration(
 		"compute_cap" -> IntType, "cuda_max_good" -> DoubleType, "gpu_ram" -> IntType)
 	

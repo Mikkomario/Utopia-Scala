@@ -16,30 +16,24 @@ import utopia.flow.view.immutable.eventful.Fixed
 import utopia.flow.view.mutable.Settable
 import utopia.flow.view.template.eventful.{Changing, Flag}
 
+import scala.annotation.unused
 import scala.concurrent.{ExecutionContext, Future}
 import scala.language.implicitConversions
 import scala.util.{Failure, Success}
 
 object VastAiSshProcess
 {
-	// ATTRIBUTES   ------------------------
-	
-	/**
-	 * A factory used for constructing new Vast AI SSH processes. Applies default settings.
-	 */
-	val factory = VastAiSshProcessFactory()
-	
-	
 	// IMPLICIT ----------------------------
 	
-	implicit def objectAsFactory(o: VastAiSshProcess.type): VastAiSshProcessFactory = o.factory
+	implicit def objectAsFactory(@unused o: VastAiSshProcess.type)(implicit log: Logger): VastAiSshProcessFactory =
+		VastAiSshProcessFactory(VastAiServiceSettings.default)
 	
 	
 	// NESTED   ----------------------------
 	
-	case class VastAiSshProcessFactory(selectOffer: SelectOffer = SelectOffer.cheapestFirst.head(),
-	                                   requiredDiskSpace: ByteCount = 5.gib,
-	                                   override val serviceSettings: VastAiServiceSettings = VastAiServiceSettings.default)
+	case class VastAiSshProcessFactory(override val serviceSettings: VastAiServiceSettings,
+	                                   selectOffer: SelectOffer = SelectOffer.cheapestFirst.head(),
+	                                   requiredDiskSpace: ByteCount = 5.gib)
 		extends VastAiServiceSettingsWrapper[VastAiSshProcessFactory]
 	{
 		// IMPLEMENTED  --------------------
@@ -85,7 +79,7 @@ object VastAiSshProcess
  */
 class VastAiSshProcess(selectOffer: SelectOffer, requiredDiskSpace: ByteCount, settings: VastAiServiceSettings)
                       (_chooseImage: Offer => NewInstanceFoundation)
-                      (implicit exc: ExecutionContext, scheduler: Scheduler, log: Logger, vastAiClient: VastAiApiClient)
+                      (implicit exc: ExecutionContext, scheduler: Scheduler, vastAiClient: VastAiApiClient)
 	extends VastAiServiceProcess[SshExecutor, SshExecutor, Unit](selectOffer, requiredDiskSpace, settings)
 {
 	// IMPLEMENTED  ------------------------
@@ -99,7 +93,7 @@ class VastAiSshProcess(selectOffer: SelectOffer, requiredDiskSpace: ByteCount, s
 		service("ls").runAsync(captureStdOutLines = 24).future.map {
 			case Success(_) => Right(())
 			case Failure(error) =>
-				log(error, "Failed to SSH to the instance")
+				settings.log(error, "Failed to SSH to the instance")
 				Left(false)
 		}
 	

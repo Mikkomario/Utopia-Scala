@@ -9,6 +9,7 @@ import utopia.echo.model.vastai.settings.VastAiVllmSettings.{VastAiVllmSettingsF
 import utopia.flow.time.Duration
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.Mutate
+import utopia.flow.util.logging.Logger
 import utopia.flow.view.immutable.View
 import utopia.flow.view.immutable.caching.Lazy
 
@@ -16,12 +17,13 @@ import scala.language.implicitConversions
 
 object VastAiVllmSettings
 {
-	// ATTRIBUTES   ---------------------
+	// COMPUTED   ---------------------
 	
 	/**
 	 * Default settings
 	 */
-	lazy val default = apply()
+	def default(implicit log: Logger) =
+		apply(VastAiServiceSettings.default.withPortForwarding(8000, 8000))
 	
 	
 	// COMPUTED -----------------------
@@ -136,6 +138,8 @@ object VastAiVllmSettings
 
 /**
  * Specifies settings for constructing Vast AI -hosted vLLM APIs
+ * @param serviceSettings Settings to apply on the service level.
+ *                        Default = Use default service settings, but activate port forwarding from & to ports 8000.
  * @param additionalReservedDisk Additional disk space to reserve, beyond the model size. Default = 5 GB.
  * @param lazyGateway A lazily initialized [[Gateway]] instance to use for connecting to the rented instance.
  *                    Default = new Gateway with 4 max connections.
@@ -151,16 +155,13 @@ object VastAiVllmSettings
  *                          If this timeout is reached, the request queue is closed
  *                          and the underlying Vast AI instance is destroyed.
  *                          Default = 10 minutes.
- * @param serviceSettings Settings to apply on the service level.
- *                        Default = Use default service settings, but activate port forwarding from & to ports 8000.
  * @author Mikko Hilpinen
  * @since 05.11.2026, v1.6
  */
-case class VastAiVllmSettings(additionalReservedDisk: ByteCount = 5.gib,
+case class VastAiVllmSettings(serviceSettings: VastAiServiceSettings, additionalReservedDisk: ByteCount = 5.gib,
                               lazyGateway: View[Gateway] = Lazy(defaultGateway), maxGpuUtil: Double = 0.9,
                               maxParallelRequests: Option[Int] = None,
-                              extraStartupArgs: String = "", noResponseTimeout: Duration = 10.minutes,
-                              serviceSettings: VastAiServiceSettings = VastAiServiceSettings.default.withPortForwarding(8000, 8000))
+                              extraStartupArgs: String = "", noResponseTimeout: Duration = 10.minutes)
 	extends VastAiVllmSettingsFactory[VastAiVllmSettings] with VastAiServiceSettingsWrapper[VastAiVllmSettings]
 {
 	// COMPUTED ---------------------------

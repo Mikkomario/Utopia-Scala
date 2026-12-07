@@ -19,6 +19,12 @@ object BasicInstanceInfo extends FromModelFactory[BasicInstanceInfo]
 {
 	// ATTRIBUTES   ----------------------
 	
+	/**
+	 * A placeholder instance with empty and zero values
+	 */
+	lazy val placeholder = apply(-1, -1, MachineCost.zero, Cpu.placeholder, Gpu.placeholder, Disk.placeholder, Map(),
+		MachinePerformance.zero, "", Instant.EPOCH)
+	
 	private val schema = ModelDeclaration("machine_id" -> IntType, "host_id" -> IntType,
 		"geolocation" -> StringType, "end_date" -> LongType)
 	

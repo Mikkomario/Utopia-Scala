@@ -2,19 +2,15 @@ package utopia.flow.util.logging
 
 import utopia.flow.generic.model.immutable.Model
 import utopia.flow.time.TimeExtensions._
-import utopia.flow.time.{Duration, Now}
+import utopia.flow.time.{CommonDateFormats, Duration, Now}
 import utopia.flow.util.StringExtensions._
-import utopia.flow.util.logging.TimedSysErrLogger.timeFormat
 
-import java.time.format.DateTimeFormatter
 import scala.annotation.unused
 import scala.language.implicitConversions
 
 object TimedSysErrLogger
 {
 	// ATTRIBUTES   --------------------
-	
-	private val timeFormat = DateTimeFormatter.ofPattern("HH:mm:ss")
 	
 	private lazy val commonInstance = apply(5.seconds)
 	
@@ -58,7 +54,7 @@ class TimedSysErrLogger(bundleDuration: Duration) extends Logger
 		
 		// Writes the header, if appropriate
 		if (startsNewGroup)
-			System.err.println(s"\n${timeFormat.format(t)}${message.prependIfNotEmpty(": ")}")
+			System.err.println(s"\n${CommonDateFormats.timeSeconds.format(t)}${message.prependIfNotEmpty(": ")}")
 		else if (message.nonEmpty)
 			System.err.println(s"$message (${ (t - lastLogTime).description })")
 		

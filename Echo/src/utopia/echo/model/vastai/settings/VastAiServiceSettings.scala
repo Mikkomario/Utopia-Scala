@@ -9,6 +9,7 @@ import utopia.flow.collection.immutable.Pair
 import utopia.flow.time.Duration
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.Mutate
+import utopia.flow.util.logging.Logger
 import utopia.flow.view.immutable.View
 import utopia.flow.view.immutable.caching.Lazy
 
@@ -17,12 +18,13 @@ import scala.language.implicitConversions
 
 object VastAiServiceSettings
 {
-	// ATTRIBUTES   ---------------------
+	// COMPUTED   ---------------------
 	
 	/**
 	 * Settings applied by default
 	 */
-	lazy val default = apply()
+	def default(implicit log: Logger) =
+		apply(VastAiProcessSettings.default.updatingStatusEvery(30.seconds))
 	
 	
 	// IMPLICIT -------------------------
@@ -171,7 +173,8 @@ object VastAiServiceSettings
 }
 
 /**
- Wraps settings for Vast AI service creation
+ * Wraps settings for Vast AI service creation
+ * @param processSettings Wrapped Vast AI process settings
  * @param instanceReuseLogic Logic applied for reusing already rented Vast AI instances.
  *                           Default = never reuse instances.
  * @param installScriptPath Path to a script for installing vLLM on the rented device.
@@ -201,7 +204,7 @@ object VastAiServiceSettings
  * @author Mikko Hilpinen
  * @since 05.11.2026, v1.6
  */
-case class VastAiServiceSettings(processSettings: VastAiProcessSettings = VastAiProcessSettings.default.updatingStatusEvery(30.seconds),
+case class VastAiServiceSettings(processSettings: VastAiProcessSettings,
                                  instanceReuseLogic: InstanceReuseLogic = NeverReuse,
                                  installScriptPath: Option[Path] = None,
                                  forwardedPorts: Option[View[Pair[Int]]] = None,
