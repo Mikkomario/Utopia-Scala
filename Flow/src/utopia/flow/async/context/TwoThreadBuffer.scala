@@ -97,7 +97,7 @@ object TwoThreadBuffer
 		 * @param items Items to place within this buffer
 		 */
 		@throws[IllegalStateException]("If this buffer has already been closed")
-		def push(items: Iterable[A]): Unit
+		def push(items: IterableOnce[A]): Unit
 		
 		
 		// COMPUTED -----------------------
@@ -430,12 +430,22 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 	// COMPUTED ----------------------------
 	
 	/**
+	 * @return Interface for pushing items to this buffer
+	 */
+	def asOutput = BufferOutput
+	/**
 	  * @return Interface for pushing items to this buffer
 	  */
+	@deprecated("Renamed to asOutput", "v2.9")
 	def output = BufferOutput
+	/**
+	 * @return Interface for reading values from this buffer
+	 */
+	def asInput = BufferInput
 	/**
 	  * @return Interface for reading values from this buffer
 	  */
+	@deprecated("Renamed to asInput", "v2.9")
 	def input = BufferInput
 	
 	/**
@@ -542,9 +552,9 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 			remainingInputSizeP.update { n => (n + adjustment).nonNegative }
 		
 		@tailrec
-		override final def push(items: Iterable[A]): Unit = {
-			// TODO: Handle non-empty more elegantly
-			if (items.nonEmpty) {
+		override final def push(items: IterableOnce[A]): Unit = {
+			val itemsIter = items.iterator
+			if (itemsIter.hasNext) {
 				throwIfClosed()
 				// If the input has been closed, ignores all remaining items
 				if (inputIsOpen) {
@@ -552,22 +562,27 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 					val wasFull = immediatelyAvailableCapacity <= 0
 					// Waits until there is space within the buffer for at least one item
 					val availableCapacity = {
-						if (wasFull)
-							capacity - _nonFullFuture.value.waitFor().get.size
+						if (wasFull) {
+							val availableAfterWait = capacity - _nonFullFuture.value.waitFor().get.size
+							// If the input was closed during waiting,
+							// declares capacity as 0 and discards the remaining items
+							if (inputIsOpen) availableAfterWait else 0
+						}
 						else
 							immediatelyAvailableCapacity
 					}
 					
-					// Appends as many items as possible to the buffer
-					val (nextAppend, remaining) = items.splitAt(availableCapacity)
-					buffer.update { _ ++ nextAppend }
-					remainingInputSizeP.tryUpdate { n => (n - nextAppend.size).nonNegative }
-					
-					// If there are items which couldn't fit in the buffer, handles them recursively
-					// (i.e. completes another wait iteration)
-					if (remaining.nonEmpty) {
+					if (availableCapacity > 0) {
+						// Appends as many items as possible to the buffer
+						val nextAppend = itemsIter.collectNext(availableCapacity)
+						buffer.update { _ ++ nextAppend }
+						remainingInputSizeP.tryUpdate { n => (n - nextAppend.size).nonNegative }
 						_nonFullFuture.reset()
-						push(remaining)
+						
+						// If there are items which couldn't fit in the buffer, handles them recursively
+						// (i.e. completes another wait iteration)
+						if (itemsIter.hasNext)
+							push(itemsIter)
 					}
 				}
 			}
@@ -636,7 +651,7 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 		
 		override def closedFlag = _inputClosedFlag
 		
-		override def sizeEstimate: UncertainInt = output.remainingSize + buffer.size
+		override def sizeEstimate: UncertainInt = asOutput.remainingSize + buffer.size
 		override def knownSize = sizeEstimate.exact.getOrElse(-1)
 		override def size = sizeEstimate.exact.getOrElse(super.size)
 		
