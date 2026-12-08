@@ -81,8 +81,10 @@ object Scheduler
 					if (e.newValue.exists { _ < previously })
 						WaitUtils.notify(waitLock)
 					
-				// Case: First wait target introduced => Starts this loop (assumes that it was completed previously)
-				case None => runAsync()
+				// Case: First wait target introduced => Starts this loop
+				//       The previous run may still be finishing (its last iteration saw an empty queue).
+				//       makes sure it runs again by setting loopIfRunning.
+				case None => runAsync(loopIfRunning = true)
 			}
 		}
 		
@@ -132,7 +134,8 @@ object Scheduler
 				
 				// If this task ever becomes canceled, removes it from the queue and marks it as interrupted
 				targetTimePointer.onceFixedAt(None) {
-					variableQueueP.mutate { _.findAndPop { _._1 != targetTimePointer } }.foreach { _._2(false) }
+					variableQueueP.mutate { _.findAndPop { _._1 == targetTimePointer } }.foreach { _._2(false) }
+					nextVariableQueueTimeP.update()
 				}
 				
 				promise.future
@@ -173,7 +176,9 @@ object Scheduler
 				nextVariableQueueTimeP.update()
 			
 			// Schedules a wait until the next event
-			nextEventTimeP.value.map { Until(_) }
+			// Waits at most n seconds at a time, because the wait lock may be notified just before the wait starts,
+			// in which case the notification has no effect
+			nextEventTimeP.value.map { nextTime => Until(nextTime min (now + defaultLoopInterval)) }
 		}
 		
 		
