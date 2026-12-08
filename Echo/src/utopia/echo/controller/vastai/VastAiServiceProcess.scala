@@ -466,8 +466,8 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 			// Sets up a Vast AI instance and waits for it to load (or for timeout or stop() call)
 			vastAiProcess.runAsync()
 			val loadingResultP = AssignableOnce[Boolean]()
-			val stopOrSetupTimeoutFuture = stopFuture.raceWith(stopFuture.raceWith(Delay(settings.setupTimeout) { () },
-				failFast = true))
+			val stopOrSetupTimeoutFuture = stopFuture.raceWith(Delay(settings.setupTimeout) { () },
+				failFast = true)
 			stopOrSetupTimeoutFuture.onComplete { _ => loadingResultP.trySet(false) }
 			vastAiProcess.liveInstanceFuture.forResult {
 				// Case: Instance-acquisition succeeded => Checks when it's fully loaded

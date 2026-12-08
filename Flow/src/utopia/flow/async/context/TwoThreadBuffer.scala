@@ -3,6 +3,7 @@ package utopia.flow.async.context
 import utopia.flow.async.AsyncExtensions._
 import utopia.flow.collection.CollectionExtensions._
 import utopia.flow.collection.immutable.{Empty, Single}
+import utopia.flow.time.{Duration, Now}
 import utopia.flow.util.UncertainBoolean.{CertainBoolean, CertainlyFalse, CertainlyTrue}
 import utopia.flow.util.UncertainNumber.{CertainNumber, UncertainInt, zeroOrMore}
 import utopia.flow.util.logging.Logger
@@ -15,6 +16,7 @@ import utopia.flow.view.template.eventful.Flag
 
 import scala.annotation.tailrec
 import scala.concurrent.ExecutionContext
+import scala.util.{Failure, Success, Try}
 
 object TwoThreadBuffer
 {
@@ -210,6 +212,25 @@ object TwoThreadBuffer
 		 */
 		def closedFlag: SettableFlag
 		
+		/**
+		 * @param timeout Timeout to apply to data-retrievals
+		 * @return An interface to this buffer input, which applies timeouts to waiting
+		 */
+		def withTimeout(timeout: Duration): Iterator[A]
+		
+		/**
+		 * Checks whether this buffer will yield more items. May block for extended time periods.
+		 * @param timeout A timeout to apply
+		 * @return Whether this buffer contains another item. Failure if a timeout was reached.
+		 */
+		def hasNextIn(timeout: Duration): Try[Boolean]
+		/**
+		 * Attempts to acquire the next item in this buffer. May block for extended time periods.
+		 * @param timeout A timeout to apply
+		 * @return The next item from this buffer. Failure if a timeout is reached, or if there were no more items.
+		 */
+		def nextIn(timeout: Duration): Try[A]
+		
 		
 		// OTHER    ----------------------
 		
@@ -236,7 +257,7 @@ object TwoThreadBuffer
 		 * Returns the next available item, or multiple items if such are immediately available.
 		 * Blocks if no items are currently available.
 		 * @param max The maximum number of items to return
-		 * @throws IllegalStateException If no more items are available
+		 * @throws java.lang.IllegalStateException If no more items are available
 		 * @return Either Left: The next available item, or Right: Many immediately available items
 		 */
 		@throws[IllegalStateException]("If no more items are available")
@@ -268,14 +289,30 @@ object TwoThreadBuffer
 	  */
 	object EmptyInput extends Input[Nothing]
 	{
+		// ATTRIBUTES   ------------------------------
+		
 		override val hasNext: Boolean = false
 		override val sizeEstimate = CertainNumber(0)
 		
 		override lazy val closedFlag = SettableFlag.alreadySet
 		
+		
+		// COMPUTED   ------------------------------
+		
+		private def getError = new IllegalStateException("next() called on empty input")
+		
+		
+		// IMPLEMENTED   ---------------------------
+		
 		override def immediately = EmptyImmediateInput
 		
-		override def next(): Nothing = throw new IllegalStateException("next() called on empty input")
+		override def withTimeout(timeout: Duration): Iterator[Nothing] = this
+		
+		override def next(): Nothing = throw getError
+		
+		override def hasNextIn(timeout: Duration): Try[Boolean] = Success(false)
+		override def nextIn(timeout: Duration): Try[Nothing] = Failure(getError)
+		
 		override def close() = ()
 	}
 	/**
@@ -587,6 +624,12 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 	
 	object BufferInput extends TwoThreadBuffer.Input[A]
 	{
+		// COMPUTED -----------------------------
+		
+		private def noMoreItemsError = new IllegalStateException(
+			"next() called on an empty iterator; There won't be any more items in this buffer.")
+		
+		
 		// IMPLEMENTED  -------------------------
 		
 		override def immediately = Immediate
@@ -597,49 +640,52 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 		override def knownSize = sizeEstimate.exact.getOrElse(-1)
 		override def size = sizeEstimate.exact.getOrElse(super.size)
 		
-		override def hasNext: Boolean = {
+		override def hasNext: Boolean = hasNextIn(Duration.infinite).get
+		override def next(): A = nextIn(Duration.infinite).get
+		
+		override def withTimeout(timeout: Duration) =
+			if (timeout.isFinite) this else new InputWithTimeout(timeout)
+		
+		override def hasNextIn(timeout: Duration) = {
 			// Case: There are items in the buffer => Has more items
 			if (isNotCurrentlyEmpty)
-				true
+				Success(true)
 			else
-				isStillFilling.exact.getOrElse {
-					// Case: It is still uncertain whether iteration has finished or not
-					//       => Waits until it is no longer uncertain
-					// Uncertainty ends when filledPointer is updated or when buffer acquires a value
-					_nonEmptyFuture.value.or { _knownFilledStateFuture.value }.waitFor().get match {
-						// Case: Buffer acquired a value => Has more elements
-						case Left(_) => true
-						// Case: Filled status updated => Continues if not yet filled
-						case Right(filled) => !filled
-					}
+				isStillFilling.exact match {
+					case Some(stillFilling) => Success(stillFilling)
+					case None =>
+						// Case: It is still uncertain whether iteration has finished or not
+						//       => Waits until it is no longer uncertain or until a timeout is reached
+						// Uncertainty ends when filledPointer is updated or when buffer acquires a value
+						_nonEmptyFuture.value.toRight(_knownFilledStateFuture.value, failFast = true)
+							.waitFor(timeout).map {
+								// Case: Buffer acquired a value => Has more elements
+								case Right(_) => true
+									// Case: Filled status updated => Continues if not yet filled
+								case Left(filled) => !filled
+							}
 				}
 		}
-		
-		override def next(): A = {
-			// Returns the immediately available item, if possible
-			immediately.nextOption().getOrElse {
+		// Returns the immediately available item, if possible
+		override def nextIn(timeout: Duration): Try[A] = immediately.nextOption() match {
+			case Some(immediateItem) => Success(immediateItem)
+			case None =>
 				// Case: No more items available => Throws
 				if (isNoLongerFilling.isCertainlyTrue)
-					noMoreItems()
+					Failure(noMoreItemsError)
 				// Case: Items may be available => Waits
 				else {
-					_nonEmptyFuture.value.or(noLongerFillingFuture).waitFor().get match {
+					val waitStarted = Now.toInstant
+					_nonEmptyFuture.value.toRight(noLongerFillingFuture, failFast = true).waitFor(timeout).flatMap {
 						// Case: Next item is now available => Recursively acquires that item
-						case Left(_) => next()
+						case Right(_) => nextIn(timeout - (Now - waitStarted))
 						// Case: Filled without items available => Throws
-						case Right(_) => noMoreItems()
+						case Left(_) => Failure(noMoreItemsError)
 					}
 				}
-			}
 		}
 		
 		override def close() = closedFlag.set()
-		
-		
-		// OTHER    ---------------------
-		
-		private def noMoreItems(): Nothing = throw new IllegalStateException(
-			"next() called on an empty iterator; There won't be any more items in this buffer.")
 			
 		
 		// NESTED   ---------------------
@@ -679,6 +725,16 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 						result -> remaining
 					}
 				}
+		}
+		
+		/**
+		 * An interface to buffer input, which applies a timeout to waits
+		 * @param timeout Maximum wait duration
+		 */
+		private class InputWithTimeout(timeout: Duration) extends Iterator[A]
+		{
+			override def hasNext: Boolean = hasNextIn(timeout).getOrElse(false)
+			override def next(): A = nextIn(timeout).get
 		}
 	}
 }

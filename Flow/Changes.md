@@ -33,6 +33,9 @@
   - **immutable.GraphEdge** and **ViewGraphEdge** were replaced with a new version under package `graph`
     - The new version accepts different generic type parameters
 - Replaced all use-cases of **PrintWriter** with **BufferedPrintWriter** that has more suitable error-handling logic.
+- Added a required `failFast: Boolean` parameter to **Future**'s `.raceWith(Future)` function,
+  which allows for early termination in case of failures.
+  - This parameter is required because setting `failFast` to false is often not the safe default option.
 - **Logger** implementations now require a different `.apply(...)` variant that include details as a **Model**
 - Rewrote CSV-parsing logic
   - Separators are now characters instead **Regex**es
@@ -66,6 +69,7 @@
 - Deprecated **Guild**, **Mine**, **Miner**, **Explorer**, **Entourage** and **ExcavationStatus**
   - These will be removed in a future release
 - Deprecated **FromSource**, replacing it with **BufferedInput**
+- Deprecated `.or(Future)` in **Future**; The preferred function is `.toRight(Future, Boolean)`
 - Multiple renames in **FromModelFactory**
   - Renamed `.fromPath(Path)` to `.fromJsonFile(Path)`
   - Renamed `.mapParseResult(...)` to `.mapResult(...)` and `.flatMapParseResult(...)` to `.tryMapResult(...)`
@@ -204,8 +208,6 @@
     - Added a new `.castTo(Iterable)` variant
 ### Other changes
 - Built with Scala v2.13.18 and JDK 21
-- Added `failFast: Boolean = false` parameter to **Future**'s `.raceWith(Future)` function, 
-  allowing for early termination in case of failures
 - Multiple changes to **AsyncSystemProcess**:
   - The constructor now accepts two new optional call-by-name parameters: `readOut` and `readErr`
   - .future now returns `readOut` content on success and includes `readErr` content on failure

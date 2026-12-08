@@ -3,7 +3,7 @@ package utopia.flow.async
 import utopia.flow.async.process.{AsyncSystemProcess, Wait, WaitUtils}
 import utopia.flow.collection.immutable.{OptimizedIndexedSeq, Single}
 import utopia.flow.collection.mutable.builder.TryCatchBuilder
-import utopia.flow.operator.MaybeEmpty
+import utopia.flow.operator.{Identity, MaybeEmpty}
 import utopia.flow.time.Duration
 import utopia.flow.util.logging.{BufferingProcessErrorLogger, BufferingProcessLogger, SysErrLogger}
 import utopia.flow.util.result.MayHaveFailed.AlwaysSuccess
@@ -181,6 +181,26 @@ object AsyncExtensions
 		}
 		
 		/**
+		 * Merges this future with another, yielding either Right (this) or Left (other)
+		 * @param other Another future. Call-by-name, not called if this future has already resolved successfully.
+		 * @param failFast Whether to yield a failed future if either future fails before a successful value
+		 *                 is acquired.
+		 *
+		 *                 If set to false, waits for the result of
+		 *                 the other future before processing the first failed result.
+		 *                 This assumes that both futures will eventually resolve.
+		 *
+		 * @param exc Implicit execution context
+		 * @tparam B Type of the result of the other future
+		 * @return A future that resolves to either:
+		 *         - Right: A value of this future
+		 *         - Left: A value of the other future
+		 *         - Failure: Failure to acquire either value
+		 */
+		def toRight[B](other: => Future[B], failFast: Boolean)(implicit exc: ExecutionContext) =
+			_raceWithJoining[B, Either[B, A]](other, failFast) { Right(_) } { Left(_) } {
+				_.map { Right(_) } } { _.map { Left(_) } }
+		/**
 		  * @param other Another future
 		  * @param exc Implicit execution context
 		  * @tparam B Type of the result in the other future
@@ -188,46 +208,15 @@ object AsyncExtensions
 		  *         If the result is acquired from this future, it is Left, otherwise it is Right.
 		  *         If both futures fail, this resulting future yields a failure, also.
 		  */
-		// TODO: We probably need to either remove or refactor this
-		def or[B](other: => Future[B])(implicit exc: ExecutionContext) = {
-			lazy val o = other
-			// Case: Left future already completed => Returns it
-			if (wrapped.hasSucceeded)
-				wrapped.map { Left(_) }
-			// Case: Right future already completed => Returns it
-			else if (o.hasSucceeded)
-				o.map { Right(_) }
-			// Case: Neither future completed yet => Waits
-			else
-				_mergeWith(o) { (left, right) =>
-					left match {
-						case Some(leftResult) =>
-							leftResult match {
-								// Case: Left future succeeded => Returns left
-								case Success(left) => Some(Left(left))
-								case Failure(error) =>
-									right.map {
-										// Case: Left future failed but right succeeded => Returns right
-										case Success(right) => Right(right)
-										// Case: Both futures failed => Throws (i.e. yields a failed future)
-										case Failure(_) => throw error
-									}
-							}
-						case None =>
-							right match {
-								// Case: Right future succeeded => Returns right
-								case Some(Success(right)) => Some(Right(right))
-								// Case: Left future pending while right future pending or failed => Waits longer
-								case _ => None
-							}
-					}
-				}
-		}
+		@deprecated("Deprecated for removal. Please use toRight instead.", "v2.9")
+		def or[B](other: => Future[B])(implicit exc: ExecutionContext) =
+			_raceWithJoining[B, Either[A, B]](other, failFast = false) { Left(_) } { Right(_) } {
+				_.map { Left(_) } } { _.map { Right(_) } }
 		/**
 		 * Makes this future "race" with another future so that only the earliest result is returned
 		 * @param other Another future
 		 * @param failFast Whether to yield a failed future immediately one either of these futures fails.
-		 *                 Default = false = on failure, the other result is waited for first.
+		 *                 Recommeded default: true.
 		 * @param exc Execution context (implicit)
 		 * @tparam B Type of return value
 		 * @return A future for the first completion of these two futures.
@@ -235,69 +224,9 @@ object AsyncExtensions
 		 *         If 'failFast' was set to true, the resulting future will fail when either of these futures fails.
 		 *         If 'failFast' was set to false, the resulting future will fail if both of these futures fail.
 		 */
-		def raceWith[B >: A](other: => Future[B], failFast: Boolean = false)
+		def raceWith[B >: A](other: => Future[B], failFast: Boolean)
 		                    (implicit exc: ExecutionContext): Future[B] =
-		{
-			// Case: This already completed => Returns this
-			if (wrapped.hasSucceeded)
-				wrapped
-			else {
-				val _other = other
-				// Case: Other already succeeded => Returns the other
-				if (_other.hasSucceeded)
-					_other
-				// Case: Accepts early failures & this already failed => Yields this
-				else if (failFast && wrapped.isCompleted)
-					wrapped
-				// Case: Accepts early failures & other already failed => Yields other
-				else if (failFast && _other.isCompleted)
-					_other
-				// Case: Neither successfully completed => Waits
-				else
-					_mergeWith(_other) { (currentResultA, currentResultB) =>
-						currentResultA match {
-							case Some(resultA) =>
-								resultA match {
-									// Case: This succeeded => Returns this
-									case Success(a) => Some(a)
-									// Case: This failed
-									case Failure(error) =>
-										currentResultB match {
-											// Case: The other future didn't resolve yet
-											//       => If fails fast, fails;
-											//          Otherwise waits for the other future to resolve.
-											case None =>
-												if (failFast)
-													throw error
-												else
-													None
-													
-											// Case: Other future also resolved
-											//       => If successfully, returns the successful result; Otherwise fails.
-											case Some(resultB) =>
-												resultB match {
-													case Success(b) => Some(b)
-													case _ => throw error
-												}
-										}
-								}
-							// Case: This future is still pending
-							//       => Checks whether a result may be acquired based on the other future
-							case None =>
-								currentResultB.flatMap {
-									// Case: Other succeeded => Returns other
-									case Success(b) => Some(b)
-									// Case: Other failed => Fails immediately or waits for the other result
-									case Failure(error) =>
-										if (failFast)
-											throw error
-										else
-											None
-								}
-						}
-					}
-			}
-		}
+			_raceWithJoining[B, B](other, failFast)(Identity)(Identity)(Identity)(Identity)
 		
 		/**
 		  * @param another Another future
@@ -313,6 +242,56 @@ object AsyncExtensions
 				wrapped.zipWith(another) { (result, _) => result }
 		}
 		
+		private def _raceWithJoining[B, R](other: => Future[B], failFast: Boolean)
+		                                  (mapThis: A => R)(mapOther: B => R)
+		                                  (mapWrapped: Future[A] => Future[R])(mapOtherFuture: Future[B] => Future[R])
+		                                  (implicit exc: ExecutionContext): Future[R] =
+		{
+			// Case: This already completed => Returns this
+			if (wrapped.hasSucceeded)
+				mapWrapped(wrapped)
+			else {
+				val _other = other
+				// Case: Other already succeeded => Returns the other
+				if (_other.hasSucceeded)
+					mapOtherFuture(_other)
+				// Case: Accepts early failures & this already failed => Yields this
+				else if (failFast && wrapped.isCompleted)
+					mapWrapped(wrapped)
+				// Case: Accepts early failures & other already failed => Yields other
+				else if (failFast && _other.isCompleted)
+					mapOtherFuture(_other)
+				// Case: Neither (successfully) completed
+				// Case: Fails fast => Uses a promise to yield the first result, whether successful or failed
+				else if (failFast) {
+					val resultPromise = Promise[R]()
+					wrapped.onComplete { result => resultPromise.tryComplete(result.map(mapThis)) }
+					_other.onComplete { result => resultPromise.tryComplete(result.map(mapOther)) }
+					resultPromise.future
+				}
+				// Case: Prefers a successful result => Applies a custom merge function
+				else
+					_mergeWith(_other) { (currentResultA, currentResultB) =>
+						currentResultA match {
+							case Some(resultA) =>
+								resultA match {
+									// Case: This succeeded => Returns this
+									case Success(a) => Some(mapThis(a))
+									// Case: This failed => Returns the current result of other, if available
+									case Failure(error) =>
+										currentResultB.map {
+											case Success(b) => mapOther(b)
+											case _ => throw error
+										}
+								}
+							// Case: This future is still pending
+							//       => Checks whether a result may be acquired
+							//          based on the other future's successful result
+							case None => currentResultB.flatMap { _.success.map(mapOther) }
+						}
+					}
+			}
+		}
 		/**
 		 * Merges this future with another.
 		 * The current values of both futures should be evaluated for immediate resolution before calling this function

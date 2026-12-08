@@ -22,11 +22,11 @@ object FutureRaceTest extends App
 	val long = process.Delay(3.seconds) { 3 }
 	
 	// Case 1: first one completed already
-	assert(immediate.raceWith(short).waitFor().get == 1)
-	assert(short.raceWith(immediate).waitFor().get == 1)
+	assert(immediate.raceWith(short, failFast = false).waitFor().get == 1)
+	assert(short.raceWith(immediate, failFast = false).waitFor().get == 1)
 	
 	// Case 2: Waiting for two futures
-	assert(short.raceWith(long).waitFor().get == 2)
+	assert(short.raceWith(long, failFast = false).waitFor().get == 2)
 	
 	println("Success!")
 }
