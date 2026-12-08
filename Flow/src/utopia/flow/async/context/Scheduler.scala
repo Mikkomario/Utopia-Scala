@@ -37,6 +37,7 @@ object Scheduler
 		
 		override protected val isRestartable: Boolean = true
 		
+		private val defaultLoopInterval = 30.seconds
 		private val defaultCancelKey = new AnyRef
 		
 		/**
@@ -46,6 +47,9 @@ object Scheduler
 		private val queueP = Volatile.eventful.emptySeq[(Instant, Any, Boolean => Unit)]
 		/**
 		 * Contains events that have variable fire times.
+		 * Each entry contains:
+		 *      1. A pointer that contains the next run-time
+		 *      1. The action to fire when the pointer's value is reached
 		 */
 		private val variableQueueP = Volatile.eventful.emptySeq[(Changing[Option[Instant]], Boolean => Unit)]
 		
