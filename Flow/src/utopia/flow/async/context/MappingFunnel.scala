@@ -4,6 +4,7 @@ import utopia.flow.collection.CollectionExtensions._
 import utopia.flow.collection.immutable.{Empty, OptimizedIndexedSeq}
 import utopia.flow.operator.MaybeEmpty
 import utopia.flow.util.logging.Logger
+import utopia.flow.util.result.TryExtensions._
 import utopia.flow.view.immutable.caching.Lazy
 import utopia.flow.view.mutable.async.{EventfulVolatile, Volatile}
 import utopia.flow.view.template.eventful.{Changing, Flag}
@@ -11,6 +12,7 @@ import utopia.flow.view.template.eventful.{Changing, Flag}
 import scala.annotation.unchecked.uncheckedVariance
 import scala.concurrent.{ExecutionContext, Future, Promise}
 import scala.language.implicitConversions
+import scala.util.Try
 
 object MappingFunnel
 {
@@ -55,6 +57,7 @@ object MappingFunnel
   * @since 17.03.2026, v2.8.1
   */
 // TODO: Merge common properties between this and ActionQueue under a common trait
+// FIXME: Handle cases where 'f' throws
 class MappingFunnel[-A, +B](capacity: Double, ordered: Boolean, prioritizeLarger: Boolean = false)
                            (costOf: A => Double)(f: A => Future[B])
                            (implicit exc: ExecutionContext, log: Logger)
@@ -236,7 +239,7 @@ class MappingFunnel[-A, +B](capacity: Double, ordered: Boolean, prioritizeLarger
 		val requiredCapacity = costOf(item) min capacity
 		// Case: No cost => Skips this funnel and runs the task immediately in the background
 		if (requiredCapacity <= 0)
-			f(item)
+			map(item)
 		else {
 			// Queues or prepares this item for processing
 			queueAndCapacityP.mutate { case (queue, usedCapacity, processed) =>
@@ -311,7 +314,7 @@ class MappingFunnel[-A, +B](capacity: Double, ordered: Boolean, prioritizeLarger
 				case Some(promise) => promise.future
 				// Case: Task should be run immediately => Performs the mapping
 				case None =>
-					val resultFuture = f(item)
+					val resultFuture = map(item)
 					// Once mapping completes, starts emptying the queue
 					// (except for 0 cost tasks, which have no effect on the queue)
 					resultFuture.onComplete { _ => emptyQueue(requiredCapacity) }
@@ -448,11 +451,13 @@ class MappingFunnel[-A, +B](capacity: Double, ordered: Boolean, prioritizeLarger
 			}
 			// Starts all prepared tasks
 			.foreach { case (item, promise, cost) =>
-				val resultFuture = f(item)
+				val resultFuture = map(item)
 				promise.completeWith(resultFuture)
 				// Once each task completes, attempts to further clear the queue
 				resultFuture.onComplete { _ => emptyQueue(cost) }
 			}
+			
+	private def map(item: A) = Try { f(item) }.getOrMap(Future.failed)
 			
 	private def costOf(queue: Seq[(_, _, Double)]) = queue.iterator.map { _._3 }.sum
 }

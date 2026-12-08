@@ -42,7 +42,7 @@ object ActionQueue
 	def apply(maxWidth: Int = 1)(implicit log: Logger, exc: ExecutionContext): ActionQueue = {
 		if (maxWidth == 1)
 			new LinearActionQueue()
-		else if (maxWidth < 0)
+		else if (maxWidth <= 0)
 			throw new IllegalArgumentException(s"Action queue's maximum width can't be $maxWidth")
 		else
 			new _ActionQueue(maxWidth)
@@ -343,7 +343,9 @@ object ActionQueue
 			}
 		}
 		
-		override lazy val startFuture: Future[Unit] = wrappedPointer.findMapFuture { _.map { _ => () } }
+		// This action is started if wrappedPointer contains Some(Right(Future))
+		override lazy val startFuture: Future[Unit] =
+			wrappedPointer.findMapFuture { _.map { _.toOption.map { _ => () } } }
 		
 		
 		// IMPLEMENTED  ---------------
