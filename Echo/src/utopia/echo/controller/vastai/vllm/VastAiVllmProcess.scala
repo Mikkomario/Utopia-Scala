@@ -221,7 +221,7 @@ class VastAiVllmProcess(selectOffer: SelectOffer, modelSize: ByteCount, settings
 			val queue = client._1
 			// Compares timeout against the earliest request queue time, or the earliest recorded request start time
 			// This is in order to avoid timeouts for requests that have been queued (but not running) for a long time
-			debugLog(s"${ instanceId.mkString }: Starts monitoring request timeouts")
+			debugLog("Starts monitoring request timeouts")
 			val lastRecordedStartTimeP = Volatile(Now.toInstant)
 			val process = LoopingProcess.started.after(settings.noResponseTimeout) { _ =>
 				queue.pendingRequests.notEmpty match {
@@ -232,14 +232,13 @@ class VastAiVllmProcess(selectOffer: SelectOffer, modelSize: ByteCount, settings
 						// Case: At least one request has timed out
 						//       => Remembers the instance state & requests the API to stop
 						if (earliestRequestTime <= Now - settings.noResponseTimeout) {
-							debugLog(s"${ instanceId.mkString }: Requests started timing out (${
-								(Now - earliestRequestTime).description })")
+							debugLog(s"Requests started timing out (${ (Now - earliestRequestTime).description })")
 							timedOutFlag.set()
 							None
 						}
 						// Case: No request has timed out => Updates the start time
 						else {
-							debugLog(s"${ instanceId.mkString }: No request timed out")
+							debugLog("No request timed out")
 							requests.findMap { request => Some(request.result.startFuture).filterNot { _.isCompleted } }
 								.foreach { _.onComplete { _ => lastRecordedStartTimeP.value = Now } }
 							
@@ -248,7 +247,7 @@ class VastAiVllmProcess(selectOffer: SelectOffer, modelSize: ByteCount, settings
 						}
 						// Case: No pending requests => No timeout is possible
 					case None =>
-						debugLog(s"${ instanceId.mkString }: No requests are pending")
+						debugLog("No requests are pending")
 						Some(settings.noResponseTimeout)
 				}
 			}

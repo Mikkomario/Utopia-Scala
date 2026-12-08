@@ -24,6 +24,8 @@ object VastAiVllmProcessorStatus
  * Represents the status of a single Vast AI instance -based request-processor
  * @param phase Current process phase
  * @param instanceStatus Status of the managed Vast AI instance, if applicable
+ * @param lastInstanceUpdate Time when the instance state was last retrieved
+ * @param lastInstanceStatusChange Time when the instance status changed the last time
  * @param active Number of requests and tokens (input + max output) currently being processed
  * @param pending Number of requests and tokens (input + max output) waiting for processing
  * @param maxContextSize Maximum context size on this instance
@@ -31,8 +33,8 @@ object VastAiVllmProcessorStatus
  * @author Mikko Hilpinen
  * @since 19.03.2026, v1.6
  */
-// TODO: Add last update timestamp information to instance status
 case class VastAiVllmProcessorStatus(phase: VastAiServicePhase, instanceStatus: Option[InstanceStatus],
+                                     lastInstanceUpdate: Instant, lastInstanceStatusChange: Instant,
                                      active: RequestCount, pending: RequestCount, maxContextSize: TokenCount,
                                      started: Instant, lastRequestTime: Instant, lastPendingStarted: Instant,
                                      lastPendingEnded: Instant)
@@ -59,10 +61,18 @@ case class VastAiVllmProcessorStatus(phase: VastAiServicePhase, instanceStatus: 
 	
 	// IMPLEMENTED  -----------------------
 	
-	override def toModel: Model = Model.from(
-		"maxContext" -> maxContextSize.value, "phase" -> Model.from("name" -> phase.name, "index" -> phase.index),
-		"instanceStatus" -> instanceStatus, "usable" -> usable,
-		"requestCounts" -> Model.from("active" -> active, "pending" -> pending),
-		"started" -> started, "lastRequestTime" -> lastRequestTime, "lastPendingStarted" -> lastPendingStarted,
-		"lastPendingEnded" -> lastPendingEnded)
+	override def toModel: Model = {
+		val instanceStatusTimesModel =
+			Model.from("lastRead" -> lastInstanceUpdate, "lastChanged" -> lastInstanceStatusChange)
+		val instanceStatusModel = instanceStatus match {
+			case Some(status) => status.toModel ++ instanceStatusTimesModel
+			case None => instanceStatusTimesModel
+		}
+		Model.from(
+			"maxContext" -> maxContextSize.value, "phase" -> Model.from("name" -> phase.name, "index" -> phase.index),
+			"instanceStatus" -> instanceStatusModel, "usable" -> usable,
+			"requestCounts" -> Model.from("active" -> active, "pending" -> pending),
+			"started" -> started, "lastRequestTime" -> lastRequestTime, "lastPendingStarted" -> lastPendingStarted,
+			"lastPendingEnded" -> lastPendingEnded)
+	}
 }

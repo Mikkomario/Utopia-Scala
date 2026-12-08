@@ -112,7 +112,7 @@ object Delay
 		 * @return A future that resolves once 'f' has been called and fully resolved.
 		 */
 		def futureFrom[A](at: Instant)(f: => Future[A])(implicit scheduler: Scheduler): Future[A] =
-			scheduler.schedule(at, executesOnJvmShutdown)(f)
+			scheduler.schedule(at, executeOnJvmShutdown = executesOnJvmShutdown)(f)
 		
 		/**
 		 * Schedules an asynchronous action

@@ -100,6 +100,16 @@ object VastAiServiceSettings
 		 */
 		def withSetupTimeout(timeout: Duration): Repr
 		/**
+		 * @param timeout Timeout for an individual setup process state during instance loading.
+		 *                E.g. If the status remains at "loading: Pulling image file A" for over this amount of time,
+		 *                considers the loading to have gotten stuck and failed, terminating this process.
+		 *
+		 *                This timeout resets between individual status updates, including status message updates.
+		 *
+		 * @return A copy of this instance applying the specified setup timeout
+		 */
+		def withSingleStateSetupTimeout(timeout: Duration): Repr
+		/**
 		 * @param timeout Timeout for recovering from SSH and/or service failures.
 		 *                During this time period, the service and port forwarding (if applicable) are restarted and
 		 *                reconnected to using the normal setup procedure.
@@ -161,6 +171,8 @@ object VastAiServiceSettings
 		override def withPortForwarding(portsView: View[Pair[Int]]): Repr =
 			mapServiceSettings { _.withPortForwarding(portsView) }
 		override def withSetupTimeout(timeout: Duration): Repr = mapServiceSettings { _.withSetupTimeout(timeout) }
+		override def withSingleStateSetupTimeout(timeout: Duration): Repr =
+			mapServiceSettings { _.withSingleStateSetupTimeout(timeout) }
 		override def withRecoveryTimeout(timeout: Duration): Repr =
 			mapServiceSettings { _.withRecoveryTimeout(timeout) }
 		override def withLabel(label: String): Repr = mapServiceSettings { _.withLabel(label) }
@@ -186,7 +198,15 @@ object VastAiServiceSettings
  *                       None if no port forwarding should be applied (default).
  * @param setupTimeout Timeout for the setup process.
  *                     If the service doesn't become usable before this timeout, the instance is destroyed.
- *                     Default = infinite (not recommended).
+ *                     Default = 15 minutes.
+ * @param singleStateSetupTimeout Timeout for an individual setup process state during instance loading.
+ *                E.g. If the status remains at "loading: Pulling image file A" for over this amount of time,
+ *                considers the loading to have gotten stuck and failed, terminating this process.
+ *
+ *                This timeout resets between individual status updates, including status message updates.
+ *
+ *                Default = 5 minutes.
+ *
  * @param recoveryTimeout Timeout for recovering from SSH and/or service failures. Default = 60 seconds.
  * @param instanceLabel Custom label given to the rented Vast AI instance. Default = empty.
  * @param shouldDestroy A function that determines whether a live instance should be destroyed.
@@ -208,7 +228,8 @@ case class VastAiServiceSettings(processSettings: VastAiProcessSettings,
                                  instanceReuseLogic: InstanceReuseLogic = NeverReuse,
                                  installScriptPath: Option[Path] = None,
                                  forwardedPorts: Option[View[Pair[Int]]] = None,
-                                 setupTimeout: Duration = 15.minutes, recoveryTimeout: Duration = 60.seconds,
+                                 setupTimeout: Duration = 15.minutes, singleStateSetupTimeout: Duration = 5.minutes,
+                                 recoveryTimeout: Duration = 60.seconds,
                                  instanceLabel: String = "",
                                  shouldDestroy: (VastAiInstance, Duration, Boolean) => Boolean = { (_, _, _) => true })
 	extends VastAiServiceSettingsFactory[VastAiServiceSettings]
@@ -227,6 +248,8 @@ case class VastAiServiceSettings(processSettings: VastAiProcessSettings,
 	override def withPortForwarding(portsView: View[Pair[Int]]): VastAiServiceSettings =
 		copy(forwardedPorts = Some(portsView))
 	override def withSetupTimeout(timeout: Duration): VastAiServiceSettings = copy(setupTimeout = timeout)
+	override def withSingleStateSetupTimeout(timeout: Duration): VastAiServiceSettings =
+		copy(singleStateSetupTimeout = timeout)
 	override def withRecoveryTimeout(timeout: Duration): VastAiServiceSettings = copy(recoveryTimeout = timeout)
 	override def withLabel(label: String): VastAiServiceSettings = copy(instanceLabel = label)
 }

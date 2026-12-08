@@ -37,11 +37,13 @@ object Scheduler
 		
 		override protected val isRestartable: Boolean = true
 		
+		private val defaultCancelKey = new AnyRef
+		
 		/**
 		 * Contains the next events to fire, including targeted timestamps.
 		 * Ordered chronologically.
 		 */
-		private val queueP = Volatile.eventful.emptySeq[(Instant, Boolean => Unit)]
+		private val queueP = Volatile.eventful.emptySeq[(Instant, Any, Boolean => Unit)]
 		/**
 		 * Contains events that have variable fire times.
 		 */
@@ -85,17 +87,22 @@ object Scheduler
 		}
 		
 		// Resolves all queued events on JVM shutdown
-		CloseHook.registerAction { (queueP.popAll() ++ variableQueueP.popAll()).foreach { _._2(false) } }
+		CloseHook.registerAction {
+			(queueP.popAll().map { _._3 } ++ variableQueueP.popAll().map { _._2 }).foreach { _(false) }
+		}
 		
 		
 		// IMPLEMENTED  --------------------
 		
-		override def schedule[A](at: Instant, executeOnJvmShutdown: Boolean)(event: => Future[A]): Future[A] = {
+		override def schedule[A](at: Instant, cancelKey: Option[Any], executeOnJvmShutdown: Boolean)
+		                        (event: => Future[A]): Future[A] =
+		{
 			// Case: Future target time => Schedules / queues the event
 			if (at.isFuture) {
 				val promise = Promise[A]()
 				queueP.update {
-					_.insertedBeforeFirstWhere(at -> prepareEvent(promise, event, executeOnJvmShutdown)) { _._1 > at }
+					_.insertedBeforeFirstWhere((at, cancelKey.getOrElse(defaultCancelKey),
+						prepareEvent(promise, event, executeOnJvmShutdown))) { _._1 > at }
 				}
 				promise.future
 			}
@@ -135,17 +142,30 @@ object Scheduler
 				Future.delegate(event)
 		}
 		
+		override def cancel(cancelKey: Any): Boolean = queueP.mutate { queue =>
+			var canceled = false
+			val remainder = queue.filterNot { case (_, key, _) =>
+				val cancel = key == cancelKey
+				if (cancel)
+					canceled = true
+				cancel
+			}
+			canceled -> remainder
+		}
+		
 		override protected def iteration(): Option[WaitTarget] = {
 			// Collects all events that are scheduled to run during this iteration
 			val now = Now.toInstant
-			val queuedEventsToFire = queueP.mutate { _.splitAtFirstWhere[Seq[(Instant, Boolean => Unit)]] { _._1 > now } }
+			val queuedEventsToFire = queueP.mutate {
+				_.splitAtFirstWhere[Seq[(Instant, Any, Boolean => Unit)]] { _._1 > now }
+			}
 			val variableEventsToFire = variableQueueP.mutate { _.divideBy { _._1.value.forall { _ > now } }.toTuple }
 			
 			// Won't listen to target time pointers after the events are executed
 			variableEventsToFire.foreach { _._1.removeListener(updateVariableQueueTimeListener) }
 			
 			// Executes the scheduled events
-			(queuedEventsToFire.iterator ++ variableEventsToFire).map { _._2 }
+			(queuedEventsToFire.iterator.map { _._3 } ++ variableEventsToFire.iterator.map { _._2 })
 				.foreach { event => exc.execute { () => event(true) } }
 			
 			// Case: Variable target times were affected => Calculates a new next timestamp
@@ -192,6 +212,9 @@ trait Scheduler
 	/**
 	 * Schedules an event to be executed at a specific timestamp
 	 * @param at Time when 'event' should be executed
+	 * @param cancelKey A (unique) key that, when applied to cancel, cancels this scheduled process
+	 *                  (unless executed already).
+	 *                  None if no cancel-key is needed (default).
 	 * @param executeOnJvmShutdown Whether the 'event' should be executed in case the JVM shuts down before 'at'.
 	 *                             Default = false = No execution will be performed on JVM shutdown,
 	 *                             and the resulting future will be failed with an InterruptedException.
@@ -199,7 +222,8 @@ trait Scheduler
 	 * @tparam A Return value of the generated future
 	 * @return A future that resolves once 'event' has been executed and fully resolved.
 	 */
-	def schedule[A](at: Instant, executeOnJvmShutdown: Boolean = false)(event: => Future[A]): Future[A]
+	def schedule[A](at: Instant, cancelKey: Option[Any] = None, executeOnJvmShutdown: Boolean = false)
+	               (event: => Future[A]): Future[A]
 	/**
 	 * Schedules an event to be executed at the first current or past timestamp specified by a pointer
 	 * @param targetTimePointer A pointer that contains the time when 'event' should be executed.
@@ -214,4 +238,12 @@ trait Scheduler
 	 */
 	def scheduleVariable[A](targetTimePointer: Changing[Option[Instant]], executeOnJvmShutdown: Boolean = false)
 	                       (event: => Future[A]): Future[A]
+	
+	/**
+	 * Cancels a previously scheduled event
+	 * @param cancelKey Cancel key that was passed to [[schedule]]
+	 * @return Whether an event was canceled.
+	 *         False if the event was already executed, or if the specified 'cancelKey' was never used.
+	 */
+	def cancel(cancelKey: Any): Boolean
 }

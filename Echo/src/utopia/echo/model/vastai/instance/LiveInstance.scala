@@ -59,7 +59,8 @@ class LiveInstance(val instancePointer: Changing[VastAiInstance], val processSta
 	// If an uncertain state is entered, fails loading after a timeout
 	if (terminatesUncertainStates)
 		scheduler.scheduleVariable(uncertainStateDlP, executeOnJvmShutdown = true) {
-			finalizeLoadingState(loaded = false)
+			// Exception: If the "current" instance state is "running", interprets that as successful loading instead
+			finalizeLoadingState(loaded = instancePointer.value.status.current.value.instanceIsUsable.isCertainlyTrue)
 			Future.unit
 		}
 	else

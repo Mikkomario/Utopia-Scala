@@ -1242,9 +1242,15 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 		
 		def status = {
 			val (pending, active) = counter.value
-			VastAiVllmProcessorStatus(phase, instanceStatus, active, pending,
-				maxContextSize.getOrElse(defaultMaxContextSize), started, _lastRequestTime, _lastPendingStartTime,
-				_lastPendingEndTime)
+			VastAiVllmProcessorStatus(phase, instanceStatus,
+				lastInstanceUpdate = process.instance match {
+					case Some(instance) => instance.timestamp
+					case None => started
+				},
+				lastInstanceStatusChange = process.lastInstanceStatusChangeTime, active = active, pending = pending,
+				maxContextSize = maxContextSize.getOrElse(defaultMaxContextSize), started = started,
+				lastRequestTime = _lastRequestTime, lastPendingStarted = _lastPendingStartTime,
+				lastPendingEnded = _lastPendingEndTime)
 		}
 		
 		/**

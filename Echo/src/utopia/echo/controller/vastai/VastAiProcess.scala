@@ -176,6 +176,16 @@ class VastAiProcess(settings: VastAiProcessSettings)
 	 */
 	val destroyedFlag = _destroyedFlag.view
 	
+	private val _lastStatusChangeTimeP = Volatile.lockable(Now.toInstant)
+	/**
+	 * A pointer that contains a timestamp of the latest instance status update
+	 */
+	val lastStatusChangeTimePointer = _lastStatusChangeTimeP.readOnly
+	
+	/**
+	 * Counts the number of consecutive instance status checks where the status was not uncertain.
+	 * Stops debug-logging status updates after 3 consecutive successes.
+	 */
 	private var successfulConsecutiveInstanceStatusChecks = 0
 	
 	
@@ -201,6 +211,11 @@ class VastAiProcess(settings: VastAiProcessSettings)
 	 * @return The current detailed state of this process
 	 */
 	def detailedState = detailedStatePointer.value
+	
+	/**
+	 * @return Time when the instance status changed the last time
+	 */
+	def lastStatusChangeTime = _lastStatusChangeTimeP.value
 	
 	
 	// IMPLEMENTED  -------------------------
@@ -267,12 +282,14 @@ class VastAiProcess(settings: VastAiProcessSettings)
 									else
 										Running(instance.status)
 								}
+								_lastStatusChangeTimeP.trySet(Now)
 								// Once monitoring completes, locks the instance pointer
 								debugLog("Starts monitoring the instance status")
 								monitorInstance(instanceId, instanceP) {
 									() => terminate(instanceState = Some(instanceP.value), forceKill = true) }
 									.onComplete { result =>
 										instanceP.lock()
+										_lastStatusChangeTimeP.lock()
 										// Ignores failures after process completion
 										if (state.isRunning && hurryFlag.isNotSet)
 										    result.logWithMessage("Unexpected failure during the monitoring process")
@@ -326,12 +343,14 @@ class VastAiProcess(settings: VastAiProcessSettings)
 				hurryFlag.removeListener(terminateOnStop)
 				_stateP.lock()
 				_destroyedFlag.lock()
+				_lastStatusChangeTimeP.lock()
 			
 			// Case: Renting failed => Completes immediately
 			case Failure(error) =>
 				_stateP.value = Failed(error, Starting)
 				instancePointerP.setOne(Failure(error))
 				_destroyedFlag.lock()
+				_lastStatusChangeTimeP.lock()
 		}
 	}
 	
@@ -367,9 +386,12 @@ class VastAiProcess(settings: VastAiProcessSettings)
 				
 				// Case: Status successfully acquired => Updates the state & instance pointers, if appropriate
 				case Some(Response.Success(instance, _, _)) =>
-					val previousState = instanceP.getAndSet(instance)
+					val previousInstanceState = instanceP.getAndSet(instance)
 					val currentStatus = instance.status
-					val updatedState = _stateP.tryUpdate { _.withInstanceStatus(currentStatus) }
+					val statePointerWasUpdated = _stateP.tryUpdate { _.withInstanceStatus(currentStatus) }
+					
+					if (previousInstanceState.status != currentStatus)
+						_lastStatusChangeTimeP.trySet(Now)
 					
 					// Logs, if needed
 					if (currentStatus.values.exists { status => status.value.instanceIsUsable.isUncertain }) {
@@ -382,12 +404,12 @@ class VastAiProcess(settings: VastAiProcessSettings)
 						if (successfulConsecutiveInstanceStatusChecks <= 3)
 							debugLog(s"Instance status received ($successfulConsecutiveInstanceStatusChecks). Now: $currentStatus")
 					}
-					if (previousState.status.actual != currentStatus.actual)
-						debugLog(s"Instance status updated from ${ previousState.status.actual } to ${
+					if (previousInstanceState.status.actual != currentStatus.actual)
+						debugLog(s"Instance status updated from ${ previousInstanceState.status.actual } to ${
 							currentStatus.actual }")
 					
 					// Case: Should continue monitoring => Schedules the next iteration
-					if (updatedState)
+					if (statePointerWasUpdated)
 						monitorInstance(instanceId, instanceP)(terminate)
 					// Case: Terminated => Finishes this loop
 					else {

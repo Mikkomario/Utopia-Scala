@@ -8,8 +8,9 @@ import utopia.flow.operator.Identity
 import utopia.flow.util.logging.Logger
 import utopia.flow.view.immutable.eventful.{AlwaysTrue, Fixed}
 import utopia.flow.view.mutable.MaybeAssignable
+import utopia.flow.view.mutable.async.Volatile
 import utopia.flow.view.template.MaybeSet
-import utopia.flow.view.template.eventful.{AbstractMayStopChanging, Changing, ChangingWrapper, Flag, MayStopChanging}
+import utopia.flow.view.template.eventful._
 
 import scala.concurrent.{Future, Promise}
 
@@ -49,34 +50,29 @@ object AssignableOnce
 	{
 		// ATTRIBUTES   -------------------------
 		
-		private var _value: Option[A] = None
+		private val valueP = Volatile.empty[A]
 		
-		override lazy val readOnly: Changing[Option[A]] = if (_value.isDefined) this else ChangingWrapper(this)
+		override lazy val readOnly: Changing[Option[A]] = if (valueP.isSet) this else ChangingWrapper(this)
 		
-		override lazy val setFlag: Flag = {
-			if (_value.isDefined)
-				AlwaysTrue
-			else
-				lightMap { _.isDefined }
-		}
+		override lazy val setFlag: Flag = if (valueP.isSet) AlwaysTrue else lightMap { _.isDefined }
 		override lazy val future = findMapFuture(Identity)
 		
 		
 		// IMPLEMENTED  -------------------------
 		
-		override def value = _value
+		override def value = valueP.value
 		
-		override def toString = _value match {
+		override def toString = value match {
 			case Some(value) => s"Assigned.once($value)"
 			case None => "Assignable.once"
 		}
 		
 		override protected def _set(value: A): Unit = {
-			_value = Some(value)
+			valueP.setOne(value)
 			fireEvent(ChangeEvent(None, Some(value)))
 		}
 		override protected def _setAndQueueEvent(value: A): IterableOnce[AfterEffect] = {
-			_value = Some(value)
+			valueP.setOne(value)
 			fireEventEffects(ChangeEvent(None, Some(value)))
 		}
 	}
