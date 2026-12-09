@@ -31,13 +31,13 @@ object Scheduler
 	
 	// NESTED   ----------------------------
 	
-	private class _Scheduler(implicit exc: ExecutionContext, log: Logger) extends LoopingProcess() with Scheduler
+	private class _Scheduler(implicit exc: ExecutionContext, log: Logger)
+		extends LoopingProcess(synchronizeIteration = true) with Scheduler
 	{
 		// ATTRIBUTES   --------------------
 		
 		override protected val isRestartable: Boolean = true
 		
-		private val defaultLoopInterval = 30.seconds
 		private val defaultCancelKey = new AnyRef
 		
 		/**
@@ -164,7 +164,7 @@ object Scheduler
 			// Collects all events that are scheduled to run during this iteration
 			val now = Now.toInstant
 			val queuedEventsToFire = queueP.mutate {
-				_.splitAtFirstWhere[Seq[(Instant, Any, Boolean => Unit)]] { _._1 > now }
+				_.splitAtFirstWhere[Seq[(Instant, Any, Boolean => Unit)]] { _._1 > now }.toTuple
 			}
 			val variableEventsToFire = variableQueueP.mutate { _.divideBy { _._1.value.forall { _ > now } }.toTuple }
 			
@@ -180,15 +180,14 @@ object Scheduler
 				nextVariableQueueTimeP.update()
 			
 			// Schedules a wait until the next event
-			// Waits at most n seconds at a time, because the wait lock may be notified just before the wait starts,
-			// in which case the notification has no effect
-			nextEventTimeP.value.map { nextTime => Until(nextTime min (now + defaultLoopInterval)) }
+			nextEventTimeP.value.map { Until(_) }
 		}
 		
 		
 		// OTHER    -----------------------
 		
-		private def prepareEvent[A](promise: Promise[A], event: => Future[A], executeOnJvmShutdown: Boolean): Boolean => Unit =
+		private def prepareEvent[A](promise: Promise[A], event: => Future[A],
+		                            executeOnJvmShutdown: Boolean): Boolean => Unit =
 		{
 			normalRun =>
 				if (normalRun || executeOnJvmShutdown)

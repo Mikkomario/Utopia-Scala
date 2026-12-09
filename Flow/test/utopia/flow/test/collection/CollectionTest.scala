@@ -187,5 +187,14 @@ object CollectionTest extends App
 	assert(v2.appendAllIfDistinct(Vector(1, 2, 3)) == Vector(1, 2, 3))
 	assert(v2.appendAllIfDistinct(Pair(4, 5)) == Vector(1, 2, 3, 4, 5))
 	
+	// Tests splitAtFirstWhere
+	{
+		val (p1, p2) = words.splitAtFirstWhere { _.length == 3 }.toTuple
+		assert(p1.size == 2)
+		assert(p2.size == 2)
+		assert(p1 == Vector("Apina", "Banaani"))
+		assert(p2 == Vector("Car", "David"))
+	}
+	
 	println("Success!")
 }

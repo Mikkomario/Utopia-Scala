@@ -207,7 +207,7 @@ object LoopingProcess
   * @param logger Logger that records exceptions caught during the scheduled actions
   **/
 abstract class LoopingProcess(startDelayView: View[WaitTarget] = View.fixed(NoWait), waitLock: AnyRef = new AnyRef,
-                              shutdownReaction: ShutdownReaction = Cancel)
+                              shutdownReaction: ShutdownReaction = Cancel, synchronizeIteration: Boolean = false)
                              (implicit exc: ExecutionContext, logger: Logger)
 	extends Process(waitLock, Some(shutdownReaction))
 {
@@ -257,19 +257,12 @@ abstract class LoopingProcess(startDelayView: View[WaitTarget] = View.fixed(NoWa
 		// a) New iterations are scheduled
 		// b) This process is not broken or requested to hurry
 		while (!broken && !shouldHurry) {
-			// Performs the operation. Exceptions break this loop.
-			iteration() match {
-				// Case: New iteration requested => Waits the appropriate period first
-				case Some(waitTarget) =>
-					if (shouldHurry)
-						broken = true
-					// Wait interruptions terminate this loop also
-					else if (!Wait(waitTarget, waitLock)) {
-						markAsInterrupted()
-						broken = true
-					}
-				//  Case: Natural loop completion
-				case None => broken = true
+			// May synchronize the iteration, in order to ensure that notifications are applied only while waiting
+			broken = {
+				if (synchronizeIteration)
+					waitLock.synchronized { iterateAndWait() }
+				else
+					iterateAndWait()
 			}
 		}
 	}
@@ -296,5 +289,26 @@ abstract class LoopingProcess(startDelayView: View[WaitTarget] = View.fixed(NoWa
 			tasks += task
 			true
 		case None => false
+	}
+	
+	/**
+	 * Performs a single [[iteration]], waiting afterwards according to the acquired result.
+	 * @return Whether this loop should be broken afterwards
+	 */
+	// Performs the operation. Exceptions break this loop.
+	private def iterateAndWait() = iteration() match {
+		// Case: New iteration requested => Waits the appropriate period first
+		case Some(waitTarget) =>
+			if (shouldHurry)
+				true
+			// Wait interruptions terminate this loop also
+			else if (!Wait(waitTarget, waitLock)) {
+				markAsInterrupted()
+				true
+			}
+			else
+				false
+		//  Case: Natural loop completion
+		case None => true
 	}
 }
