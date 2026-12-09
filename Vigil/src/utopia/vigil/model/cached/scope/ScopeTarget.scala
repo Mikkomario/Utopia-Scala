@@ -27,7 +27,7 @@ object ScopeTarget
 		AccessScope(id).key.pull
 	}
 	
-	private val lazyGraphs = Lazy.resettable {
+	private val lazyGraphs = Lazy.volatile.resettable {
 		val links = connectionPool.logging { implicit c => AccessScopeRelations.values.parentAndChildIds }
 			.getOrElse(Empty)
 		val childGraph = Graph.withConnections(links.iterator.map { link => (link.first, (), link.second) })
