@@ -1,6 +1,6 @@
 package utopia.echo.controller.vastai
 
-import utopia.annex.model.response.{RequestFailure, Response}
+import utopia.annex.model.response.RequestFailure
 import utopia.annex.util.RequestResultExtensions._
 import utopia.echo.controller.client.VastAiApiClient
 import utopia.echo.controller.vastai.VastAiServiceProcess.{takenMachineIdsP, unsupportedStatuses}
@@ -162,45 +162,43 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 		// Acquire instance -function
 		.apply { hurryFlag =>
 			// Checks for instance-reuse
-			val reuseResultFuture: Future[Option[Int]] = {
+			val reuseResult: Option[Int] = {
 				// Case: Instances may be reused => Checks whether any are available
-				if (settings.instanceReuseLogic.reuses)
-					vastAiClient.send(ShowInstances).map {
-						// Case: Available instances read => Checks whether any are unused and accepted
-						case Response.Success(instances, _, _) =>
-							// Case: No instances available => No reuse
-							if (instances.isEmpty)
-								None
-							else {
-								val machineIds = takenMachineIdsP.value
-								val unused = {
-									if (machineIds.isEmpty)
-										instances
-									else
-										instances.filterNot { instance => machineIds(instance.machineId) }
-								}
-								// Case: All rented instances are taken => No reuse
-								if (unused.isEmpty)
-									None
-								// Case: Unused instances exist => Checks whether any are accepted
-								else
-									settings.instanceReuseLogic.findReusableFrom(unused).map { instance =>
-										// Initializes the assumed service state
-										assumedServiceState = onInstanceReuse(instance)
-										stateP.value = AcquiringInstance(instance)
-										instance.id
-									}
-							}
-						// Case: Failed to check for reusable instances => Logs and skips reuse
-						case failure: RequestFailure =>
-							log(failure.cause, "Failed to check for reusable instances")
-							None
+				if (settings.instanceReuseLogic.reuses) {
+					val (instancesIter, instanceReadCompletion) = vastAiClient.instancesIterator
+					instanceReadCompletion.forResult {
+						case failure: RequestFailure => log(failure.cause, "Failed to check for reusable instances")
+						case _ => ()
 					}
+					
+					if (instancesIter.hasNext) {
+						val machineIds = takenMachineIdsP.value
+						val unused = {
+							if (machineIds.isEmpty)
+								instancesIter.toOptimizedSeq
+							else
+								instancesIter.filterNot { instance => machineIds(instance.machineId) }.toOptimizedSeq
+						}
+						// Case: All rented instances are taken => No reuse
+						if (unused.isEmpty)
+							None
+						// Case: Unused instances exist => Checks whether any are accepted
+						else
+							settings.instanceReuseLogic.findReusableFrom(unused).map { instance =>
+								// Initializes the assumed service state
+								assumedServiceState = onInstanceReuse(instance)
+								stateP.value = AcquiringInstance(instance)
+								instance.id
+							}
+					}
+					else
+						None
+				}
 				// Case: Reuse is disabled => Won't check for available instances
 				else
-					Future.successful(None)
+					None
 			}
-			reuseResultFuture.flatMap {
+			reuseResult match {
 				// Case: Reusing an instance => Success
 				case Some(reusableInstanceId) => TryFuture.success(reusableInstanceId)
 				// Case: Renting a new instance

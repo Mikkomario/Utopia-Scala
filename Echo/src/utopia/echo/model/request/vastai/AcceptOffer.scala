@@ -74,7 +74,7 @@ case class AcceptOffer(offerId: Long, foundation: NewInstanceFoundation, runType
 	// ATTRIBUTES   -------------------------
 	
 	override val method: Method = Put
-	override val path: String = s"asks/$offerId"
+	override val path: String = s"v0/asks/$offerId"
 	override val pathParams: Model = Model.empty
 	
 	

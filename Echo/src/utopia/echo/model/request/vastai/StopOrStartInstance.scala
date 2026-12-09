@@ -69,7 +69,7 @@ class StopOrStartInstance(instanceId: Int, deprecationView: View[Boolean] = Alwa
 	// ATTRIBUTES   ---------------------
 	
 	override val method: Method = Put
-	override val path: String = s"instances/$instanceId"
+	override val path: String = s"v0/instances/$instanceId"
 	override val pathParams: Model = Model.empty
 	
 	

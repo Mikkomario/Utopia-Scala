@@ -55,7 +55,7 @@ case class GetOffers(allocatedStorage: ByteCount = 8.gib, filters: Seq[SearchFil
 	// ATTRIBUTES   -----------------------
 	
 	override val method: Method = Post
-	override val path: String = "bundles"
+	override val path: String = "v0/bundles"
 	override val pathParams: Model = Model.empty
 	
 	

@@ -45,7 +45,7 @@ case class GetSshKeys(instanceId: Int, deprecationView: View[Boolean] = AlwaysFa
 {
 	// ATTRIBUTES   ------------------------
 	
-	override val path: String = s"instances/$instanceId/ssh"
+	override val path: String = s"v0/instances/$instanceId/ssh"
 	override val pathParams: Model = Model.empty
 	
 	

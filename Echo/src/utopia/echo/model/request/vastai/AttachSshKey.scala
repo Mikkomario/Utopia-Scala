@@ -45,7 +45,7 @@ case class AttachSshKey(instanceId: Int, sshKey: String, deprecationView: View[B
 	// ATTRIBUTES   ----------------------
 	
 	override val method: Method = Post
-	override val path: String = s"instances/$instanceId/ssh"
+	override val path: String = s"v0/instances/$instanceId/ssh"
 	override val pathParams: Model = Model.empty
 	override val body: Either[Value, RequestBody] = Left(Model.from("ssh_key" -> sshKey))
 	

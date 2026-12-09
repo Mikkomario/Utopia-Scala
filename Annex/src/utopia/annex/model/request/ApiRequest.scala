@@ -123,6 +123,7 @@ trait ApiRequest[+A] extends Retractable
 	/**
 	 * @return Parameters to send out in the request path
 	 */
+	// TODO: Rename to queryParams
 	def pathParams: Model
 	/**
 	  * @return Request body or body value.

@@ -24,7 +24,7 @@ case class DestroyInstance(instanceId: Int, deprecationView: View[Boolean] = Alw
 	// ATTRIBUTES   -------------------------
 	
 	override val method: Method = Delete
-	override val path: String = s"instances/$instanceId"
+	override val path: String = s"v0/instances/$instanceId"
 	override val pathParams: Model = Model.empty
 	override val body: Either[Value, RequestBody] = Left(Value.empty)
 	

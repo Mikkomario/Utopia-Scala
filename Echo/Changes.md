@@ -25,11 +25,13 @@
 - **LlmServiceClient** now requires `scheduler: Scheduler`
   - All existing implementations accept this as an implicit parameter
 - **VastAiVllmProcess** now accepts `maxParallelRequests: Option[Int]`
+- Vast AI requests must now include the targeted API version in `path`
 - **ChatLike** no longer contains any attributes; 
   The definitions were kept, but the implementations were moved to **AbstractChat** instead.
 - Vast AI process classes now require implicit **Scheduler** access
 - Usable states in **VastAiVllmProcessorStatus**, **VastAiServiceState**, and **InstanceState** 
   are now of type **UncertainBoolean**
+- Since Vast AI now uses pagination in `GET /instances`, **ShowInstances** is now a class and accepts a page token
 - Returned Vast AI process status models are now named using camel case
 ### Deprecations
 - Renamed various traits and models to be more general:

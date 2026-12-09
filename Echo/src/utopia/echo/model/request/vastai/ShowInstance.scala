@@ -87,7 +87,7 @@ abstract class ShowInstance(instanceId: Int, deprecationView: View[Boolean] = Al
 {
 	// ATTRIBUTES   ----------------------
 	
-	override val path: String = s"instances/$instanceId"
+	override val path: String = s"v0/instances/$instanceId"
 	override val pathParams: Model = Model.empty
 	
 	
