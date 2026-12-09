@@ -20,7 +20,7 @@ import utopia.flow.async.AsyncExtensions._
 import utopia.flow.async.TryFuture
 import utopia.flow.async.context.Scheduler
 import utopia.flow.async.process.ShutdownReaction.SkipDelay
-import utopia.flow.async.process.{Delay, Loop, Process}
+import utopia.flow.async.process.{AsyncSystemProcess, Delay, Loop, Process}
 import utopia.flow.collection.CollectionExtensions._
 import utopia.flow.collection.immutable.Pair
 import utopia.flow.event.model.ChangeResponse.{Continue, Detach}
@@ -777,10 +777,14 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 			case None => stopFuture
 		}
 		
+		// Stops port-forwarding and the service
+		val processesKilledFlag = Settable()
 		def stopHosting() = {
-			debugLog("Stopping service & port-forwarding")
-			portForwardingProcess.foreach { _.kill() }
-			serviceProcess.foreach { _.kill() }
+			if (processesKilledFlag.set()) {
+				debugLog("Stopping service & port-forwarding")
+				portForwardingProcess.foreach { stopSystemProcess(_, "Port forwarding") }
+				serviceProcess.foreach { stopSystemProcess(_, "Hosted service") }
+			}
 		}
 		
 		// When this process is requested to stop, stops the underlying service and then the whole hosting process
@@ -868,6 +872,16 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 		
 		serviceProcess -> forwardingProcess
 	}
+	
+	private def stopSystemProcess(process: AsyncSystemProcess, processName: => String) =
+		process.future.currentResult match {
+			// Case: Process already failed => Logs why
+			case Some(Failure(error)) => log(error, s"$processName had failed")
+			// Case: Process is running => Kills it
+			case None => process.kill()
+			// Case: Process successfully finished already => Debug logs
+			case _ => debugLog(s"$processName had already finished (with exit code 0)")
+		}
 	
 	/**
 	 * Makes sure SSH and the service are usable on the rented instance
