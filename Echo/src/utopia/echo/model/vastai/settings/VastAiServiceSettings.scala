@@ -23,8 +23,7 @@ object VastAiServiceSettings
 	/**
 	 * Settings applied by default
 	 */
-	def default(implicit log: Logger) =
-		apply(VastAiProcessSettings.default.updatingStatusEvery(30.seconds))
+	def default(implicit log: Logger) = apply(VastAiProcessSettings.default)
 	
 	
 	// IMPLICIT -------------------------

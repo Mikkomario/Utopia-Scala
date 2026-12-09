@@ -4,7 +4,7 @@ import utopia.annex.model.response.{RequestFailure, RequestResult, Response}
 import utopia.annex.util.RequestResultExtensions._
 import utopia.echo.controller.client.VastAiApiClient
 import utopia.echo.model.request.vastai.{DestroyInstance, ShowInstance, StopOrStartInstance}
-import utopia.echo.model.vastai.instance.InstanceState.Stopped
+import utopia.echo.model.vastai.instance.InstanceState.{Loading, Stopped}
 import utopia.echo.model.vastai.instance.{LiveInstance, VastAiInstance}
 import utopia.echo.model.vastai.process.VastAiProcessState
 import utopia.echo.model.vastai.process.VastAiProcessState._
@@ -285,7 +285,7 @@ class VastAiProcess(settings: VastAiProcessSettings)
 								_lastStatusChangeTimeP.trySet(Now)
 								// Once monitoring completes, locks the instance pointer
 								debugLog("Starts monitoring the instance status")
-								monitorInstance(instanceId, instanceP) {
+								monitorInstance(instanceId, instanceP, loading = true) {
 									() => terminate(instanceState = Some(instanceP.value), forceKill = true) }
 									.onComplete { result =>
 										instanceP.lock()
@@ -357,13 +357,14 @@ class VastAiProcess(settings: VastAiProcessSettings)
 	
 	// OTHER    ------------------------------
 	
-	private def monitorInstance(instanceId: Int, instanceP: Pointer[VastAiInstance], previousFailures: Int = 0)
+	private def monitorInstance(instanceId: Int, instanceP: Pointer[VastAiInstance], previousFailures: Int = 0,
+	                            loading: Boolean)
 	                           (terminate: () => Unit): Future[Unit] =
 	{
 		val rawResponseP = Volatile(Model.empty)
 		// Waits for a while, then requests the latest instance status
 		Delay
-			.future(settings.statusCheckInterval) {
+			.future(if (loading) settings.statusCheckIntervalDuringLoading else settings.statusCheckIntervalDuringRunning) {
 				// Case: Finished during the delay => Won't perform a request
 				if (state.isFinal) {
 					debugLog("Stops monitoring")
@@ -410,7 +411,9 @@ class VastAiProcess(settings: VastAiProcessSettings)
 					
 					// Case: Should continue monitoring => Schedules the next iteration
 					if (statePointerWasUpdated)
-						monitorInstance(instanceId, instanceP)(terminate)
+						monitorInstance(instanceId, instanceP,
+							loading = loading && currentStatus.actual.value.instanceMayBecomeUsable.mayBeTrue)(
+							terminate)
 					// Case: Terminated => Finishes this loop
 					else {
 						debugLog("Terminated => Finishes monitoring")
@@ -428,7 +431,7 @@ class VastAiProcess(settings: VastAiProcessSettings)
 					}
 					
 					// Continues monitoring until the instance is actually terminated
-					monitorInstance(instanceId, instanceP, consecutiveFailures)(terminate)
+					monitorInstance(instanceId, instanceP, consecutiveFailures, loading)(terminate)
 			}
 	}
 	

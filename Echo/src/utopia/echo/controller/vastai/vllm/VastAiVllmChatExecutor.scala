@@ -214,8 +214,10 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 			}
 			Pair(portCounter.next(), remotePort)
 		})
-		// Limits the applied status check frequency
-		.updatingStatusEvery(settings.statusCheckInterval max (settings.maxInstanceCount * 2).seconds)
+		// Limits the applied status check frequency during hosting
+		.updatingStatusEvery(
+			settings.statusCheckIntervalDuringLoading,
+			settings.statusCheckIntervalDuringRunning max (settings.maxInstanceCount * 1.5).seconds)
 		.withDestructionLogic { (instance, runTime, apiHosted) =>
 			// Checks the custom logic first
 			if (settings.shouldDestroy(instance, runTime, apiHosted)) {

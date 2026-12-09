@@ -8,8 +8,8 @@ import utopia.flow.parse.file.KeptOpenWriter
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.time.{Duration, Today}
 import utopia.flow.util.Mutate
-import utopia.flow.util.logging.{Logger, SysErrLogger}
 import utopia.flow.util.StringExtensions._
+import utopia.flow.util.logging.{Logger, SysErrLogger}
 import utopia.flow.view.immutable.View
 import utopia.flow.view.immutable.caching.Lazy
 
@@ -43,10 +43,13 @@ object VastAiProcessSettings
 		// ABSTRACT ----------------------
 		
 		/**
-		 * @param interval Interval between instance status updates.
+		 * @param intervalDuringLoading Interval between instance status updates during instance-loading
+		 *                              (usually more frequent).
+		 * @param intervalDuringRun Interval between instance status updates during instance-running
+		 *                              (usually less frequent).
 		 * @return A copy of this instance applying the specified status-check interval.
 		 */
-		def updatingStatusEvery(interval: Duration): Repr
+		def updatingStatusEvery(intervalDuringLoading: Duration, intervalDuringRun: Duration): Repr
 		/**
 		 * @param maxFailures Maximum number of consecutive instance status check failures before the
 		 *                    instance gets destroyed.
@@ -144,8 +147,8 @@ object VastAiProcessSettings
 		
 		// IMPLEMENTED --------------------
 		
-		override def updatingStatusEvery(interval: Duration): Repr =
-			mapProcessSettings { _.updatingStatusEvery(interval) }
+		override def updatingStatusEvery(intervalDuringLoading: Duration, intervalDuringRun: Duration): Repr =
+			mapProcessSettings { _.updatingStatusEvery(intervalDuringLoading, intervalDuringRun) }
 		override def withMaxStatusCheckFailures(maxFailures: Option[Int]): Repr =
 			mapProcessSettings { _.withMaxStatusCheckFailures(maxFailures) }
 		override def terminatingUncertainStatesAfter(uncertainStateTimeout: Duration): Repr =
@@ -199,7 +202,9 @@ object VastAiProcessSettings
 /**
  * Settings for controlling how a Vast AI process functions
  * @param mainLogger Primary logging interface used for recording errors and warnings
- * @param statusCheckInterval Interval between instance status updates
+ * @param statusCheckIntervalDuringLoading Interval between instance status updates during instance-loading
+ * @param statusCheckIntervalDuringRunning Interval between instance status updates
+ *                                         while the instance is running / active
  * @param maxStatusCheckFailures Maximum number of consecutive instance status check failures before the
  *                               instance gets terminated / destroyed. None if unlimited.
  * @param uncertainStatusTimeout Timeout for uncertain instance states. If an instance is in an uncertain state
@@ -208,7 +213,9 @@ object VastAiProcessSettings
  * @author Mikko Hilpinen
  * @since 04.12.2026, v1.6
  */
-case class VastAiProcessSettings(private val mainLogger: Logger, statusCheckInterval: Duration = 10.seconds,
+case class VastAiProcessSettings(private val mainLogger: Logger,
+                                 statusCheckIntervalDuringLoading: Duration = 10.seconds,
+                                 statusCheckIntervalDuringRunning: Duration = 30.seconds,
                                  maxStatusCheckFailures: Option[Int] = Some(5),
                                  uncertainStatusTimeout: Duration = 1.minutes,
                                  debugLogger: Option[KeptOpenWriter] = None)
@@ -232,7 +239,10 @@ case class VastAiProcessSettings(private val mainLogger: Logger, statusCheckInte
 	
 	// IMPLEMENTED  ---------------------------
 	
-	override def updatingStatusEvery(interval: Duration): VastAiProcessSettings = copy(statusCheckInterval = interval)
+	override def updatingStatusEvery(intervalDuringLoading: Duration,
+	                                 intervalDuringRun: Duration): VastAiProcessSettings =
+		copy(statusCheckIntervalDuringLoading = intervalDuringLoading,
+			statusCheckIntervalDuringRunning = intervalDuringRun)
 	override def withMaxStatusCheckFailures(maxFailures: Option[Int]): VastAiProcessSettings =
 		copy(maxStatusCheckFailures = maxFailures)
 	override def terminatingUncertainStatesAfter(uncertainStateTimeout: Duration): VastAiProcessSettings =

@@ -1039,7 +1039,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 				// Case: Not connected yet => Attempts again after a while
 				case Left(shouldContinue) =>
 					if (shouldContinue)
-						Delay(settings.processSettings.statusCheckInterval) {
+						Delay(settings.processSettings.statusCheckIntervalDuringLoading) {
 							tryCompletePromiseWhenServiceIsReady(service, resultPromise, completionView)
 						}
 					else {
