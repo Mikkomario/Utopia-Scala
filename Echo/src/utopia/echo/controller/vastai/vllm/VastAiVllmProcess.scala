@@ -13,7 +13,7 @@ import utopia.echo.model.vastai.instance.{BasicInstanceInfo, NewInstanceFoundati
 import utopia.echo.model.vastai.settings.VastAiVllmSettings
 import utopia.echo.model.vastai.settings.VastAiVllmSettings.VastAiVllmSettingsWrapper
 import utopia.flow.async.context.Scheduler
-import utopia.flow.async.process.LoopingProcess
+import utopia.flow.async.process.Loop
 import utopia.flow.collection.CollectionExtensions._
 import utopia.flow.collection.immutable.Pair
 import utopia.flow.time.Now
@@ -213,7 +213,6 @@ class VastAiVllmProcess(selectOffer: SelectOffer, modelSize: ByteCount, settings
 	                                        stopFlag: Flag): (LockingRequestQueue, OpenAiModelInfo, TokenCount) =
 		(LockingRequestQueue.wrap(service, stopFlag), setupResult, _maxContextSize)
 	
-	// TODO: Refactor to use scheduler
 	override protected def monitorRequestTimeouts(client: (LockingRequestQueue, OpenAiModelInfo,
 		TokenCount), service: LlmServiceClient, timedOutFlag: Settable, continueView: View[Boolean]): Unit =
 	{
@@ -223,36 +222,44 @@ class VastAiVllmProcess(selectOffer: SelectOffer, modelSize: ByteCount, settings
 			// This is in order to avoid timeouts for requests that have been queued (but not running) for a long time
 			debugLog("Starts monitoring request timeouts")
 			val lastRecordedStartTimeP = Volatile(Now.toInstant)
-			val process = LoopingProcess.started.after(settings.noResponseTimeout) { _ =>
-				queue.pendingRequests.notEmpty match {
-					// Case: One or more requests are being executed => Checks if any of them are too old
-					case Some(requests) =>
-						val earliestRequestTime = requests.iterator.map { _.queueTime }.min max
-							lastRecordedStartTimeP.value
-						// Case: At least one request has timed out
-						//       => Remembers the instance state & requests the API to stop
-						if (earliestRequestTime <= Now - settings.noResponseTimeout) {
-							debugLog(s"Requests started timing out (${ (Now - earliestRequestTime).description })")
-							timedOutFlag.set()
-							None
-						}
-						// Case: No request has timed out => Updates the start time
-						else {
-							debugLog("No request timed out")
-							requests.findMap { request => Some(request.result.startFuture).filterNot { _.isCompleted } }
-								.foreach { _.onComplete { _ => lastRecordedStartTimeP.value = Now } }
-							
-							// Schedules the next check
-							Some(earliestRequestTime + settings.noResponseTimeout)
-						}
+			Loop.after(settings.noResponseTimeout) {
+				// Case: Already requested to stop => Exits this loop
+				if (shouldHurry)
+					None
+				else
+					queue.pendingRequests.notEmpty match {
+						// Case: One or more requests are being executed => Checks if any of them are too old
+						case Some(requests) =>
+							val timeoutThreshold = Now - settings.noResponseTimeout
+							lazy val earliestRequestTime = requests.iterator.map { _.queueTime }.min max
+								lastRecordedStartTimeP.value
+							// Case: At least one request has timed out (and no requests have been completed recently)
+							//       => Remembers the instance state & requests the API to stop
+							if (queue.lastRequestCompletionTime <= timeoutThreshold &&
+								earliestRequestTime <= timeoutThreshold)
+							{
+								debugLog(s"Requests started timing out (${ (Now - earliestRequestTime).description })")
+								timedOutFlag.set()
+								None
+							}
+							// Case: No request has timed out => Updates the start time
+							else {
+								debugLog("No request timed out")
+								requests
+									.findMap { request => Some(request.result.startFuture).filterNot { _.isCompleted } }
+									.foreach { _.onComplete { _ => lastRecordedStartTimeP.value = Now } }
+								
+								// Schedules the next check
+								Some((earliestRequestTime max queue.lastRequestCompletionTime) +
+									settings.noResponseTimeout)
+							}
+						
 						// Case: No pending requests => No timeout is possible
-					case None =>
-						debugLog("No requests are pending")
-						Some(settings.noResponseTimeout)
-				}
+						case None =>
+							debugLog("No requests are pending")
+							Some(settings.noResponseTimeout)
+					}
 			}
-			// Once this process is requested to stop, timeouts are not needed anymore
-			hurryFlag.onceSet { process.stop() }
 		}
 	}
 	

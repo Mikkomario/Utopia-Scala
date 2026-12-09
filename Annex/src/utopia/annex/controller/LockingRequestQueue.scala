@@ -3,7 +3,8 @@ package utopia.annex.controller
 import utopia.access.model.enumeration.Method
 import utopia.annex.model.request.{ApiRequest, ApiRequestSeed, QueuedRequest, RequestQueueable}
 import utopia.annex.model.response.RequestNotSent.RequestSendingFailed
-import utopia.annex.model.response.RequestResult
+import utopia.annex.model.response.{RequestNotSent, RequestResult}
+import utopia.annex.util.RequestResultExtensions._
 import utopia.disciple.model.request.HttpEntityConvertible
 import utopia.flow.async.AsyncExtensions._
 import utopia.flow.async.context.ActionQueue
@@ -21,6 +22,7 @@ import utopia.flow.view.immutable.eventful.{AlwaysFalse, AlwaysTrue, Fixed}
 import utopia.flow.view.mutable.async.Volatile
 import utopia.flow.view.template.eventful.{Changing, Flag}
 
+import java.time.Instant
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.Try
 
@@ -75,6 +77,7 @@ object LockingRequestQueue
 		override val lockedFlag: Flag = AlwaysTrue
 		override val pendingRequests: Seq[QueuedRequest[_]] = Empty
 		override val pendingRequestCountPointer: Changing[Int] = Fixed(0)
+		override val lastRequestCompletionTime: Instant = Now
 		
 		
 		// IMPLEMENTED  ----------------------
@@ -95,10 +98,13 @@ object LockingRequestQueue
 		private val pendingRequestsP = Volatile.eventful.emptySeq[QueuedRequest[_]]
 		override val pendingRequestCountPointer: Changing[Int] = pendingRequestsP.lightMap { _.size }
 		
+		private val lastRequestCompletionP = Volatile(Now.toInstant)
+		
 		
 		// IMPLEMENTED  ----------------------
 		
 		override def pendingRequests: Seq[QueuedRequest[_]] = pendingRequestsP.value
+		override def lastRequestCompletionTime: Instant = lastRequestCompletionP.value
 		
 		override def stopFuture: Future[Unit] = Future.never
 		
@@ -108,7 +114,12 @@ object LockingRequestQueue
 			val result = wrapped.push(request)
 			// Updates the pending requests -pointer now and once the request resolves
 			pendingRequestsP :+= QueuedRequest(request, result, queueTime)
-			result.future.onComplete { _ => pendingRequestsP.update { _.filterNot { _.request == request } } }
+			result.future.forResult { result =>
+				pendingRequestsP.update { _.filterNot { _.request == request } }
+				// Also updates last request completion, unless the request was not actually executed
+				if (!result.isInstanceOf[RequestNotSent])
+					lastRequestCompletionP.value = Now
+			}
 			
 			result
 		}
@@ -122,6 +133,7 @@ object LockingRequestQueue
 		
 		private val pendingRequestsP = Volatile.lockable.emptySeq[QueuedRequest[_]]
 		override val pendingRequestCountPointer = pendingRequestsP.lightMap { _.size }
+		private val lastRequestCompletionP = Volatile(Now.toInstant)
 		
 		// Just in case someone resets the lock, we'll respond by resetting this future
 		private val lazyStopFuture = Lazy.resettable {
@@ -141,6 +153,7 @@ object LockingRequestQueue
 		// IMPLEMENTED  ------------------------
 		
 		override def pendingRequests: Seq[QueuedRequest[_]] = pendingRequestsP.value
+		override def lastRequestCompletionTime: Instant = lastRequestCompletionP.value
 		
 		override def stopFuture = lazyStopFuture.value
 		
@@ -159,7 +172,7 @@ object LockingRequestQueue
 					result
 				}
 				// Once the request resolves, updates the record of pending requests
-				result.future.onComplete { _ =>
+				result.future.forResult { result =>
 					pendingRequestsP.lockWhile {
 						val isEmpty = pendingRequestsP.mutate { requests =>
 							val remaining = requests.filterNot { _.request == request }
@@ -169,6 +182,9 @@ object LockingRequestQueue
 						if (isEmpty && locked)
 							pendingRequestsP.lock()
 					}
+					// Updates the last request completion time if the request was executed (response was received)
+					if (!result.isInstanceOf[RequestNotSent])
+						lastRequestCompletionP.value = Now
 				}
 				result
 			}
@@ -227,6 +243,11 @@ trait LockingRequestQueue extends RequestQueue with MaybeEmpty[LockingRequestQue
 	 * whether active (i.e. being executed) or waiting.
 	 */
 	def pendingRequestCountPointer: Changing[Int]
+	
+	/**
+	 * @return Timestamp of when the last request was (successfully) completed
+	 */
+	def lastRequestCompletionTime: Instant
 	
 	/**
 	 * A future that resolves once this queue has been locked AND then finished all pending requests.

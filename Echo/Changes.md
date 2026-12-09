@@ -62,6 +62,8 @@
 - Built with Scala v2.13.18 and JDK 21
 - **StatelessBufferedReplyGeneratorLike** now supports request-deprecation
 - **LiveInstance** now cuts the loading process if the instance stays too long in an uncertain state
+- **VastAiVllmProcess** won't time out requests if other requests have been completed recently
+- Adjusted **VastAiVllmChatExecutor**'s read timeout to match the request timeout
 - Added multiple new `.toModel` implementations and model parsing functions
 - Model-parsing now supports camel-case
 - **SshExecutor**'s `.sshBase` is now public

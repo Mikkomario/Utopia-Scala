@@ -5,6 +5,7 @@ import utopia.annex.controller.RequestQueue
 import utopia.annex.model.response.RequestNotSent.{RequestSendingFailed, RequestWasDeprecated}
 import utopia.annex.model.response.{RequestFailure, RequestResult, Response}
 import utopia.disciple.controller.Gateway
+import utopia.disciple.model.request.Timeout
 import utopia.echo.controller.chat.BufferingChatRequestExecutor
 import utopia.echo.controller.client.VastAiApiClient
 import utopia.echo.controller.vastai.vllm.VastAiVllmChatExecutor.maxRetries
@@ -160,6 +161,7 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 	
 	private val gateway = Gateway(maxConnectionsPerRoute = settings.maxConnectionsPerInstance,
 		maxConnectionsTotal = settings.maxConnectionsPerInstance * settings.maxInstanceCount,
+		maximumTimeout = Timeout(read = settings.noResponseTimeout, manager = settings.noResponseTimeout),
 		disableTrustStoreVerification = true)
 	/**
 	 * A pointer for acquiring unique port numbers
