@@ -1,6 +1,11 @@
 # Utopia BunnyMunch - List of Changes
 
-## v1.0.10 (in development)
+## v1.1 (in development)
+### Breaking changes
+- **AsyncJsonBunny**'s process functions now require the passed function to return a boolean indicating whether 
+  processing may continue.
+### New features
+- **AsyncJsonBunny**'s buffering functions now support buffering timeouts
 ### Other changes
 - When parsing string values, converts escaped newline and tab characters into their unescaped versions
 

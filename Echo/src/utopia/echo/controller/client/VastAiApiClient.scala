@@ -106,9 +106,9 @@ class VastAiApiClient(override protected val gateway: Gateway, apiKey: String)
 		send(ShowInstances(nextPageToken)).forResult {
 			// Case: Success => Buffers the results
 			case Response.Success((instances, nextPageToken), _, _) =>
-				builder.push(instances)
-				// Case: Last page => Finishes
-				if (nextPageToken.isEmpty) {
+				val (_, closed, timedOut) = builder.pushIn(instances, 90.seconds)
+				// Case: Last page or no need to push more data => Finishes
+				if (nextPageToken.isEmpty || closed || timedOut) {
 					builder.close()
 					failurePointer.lock()
 				}

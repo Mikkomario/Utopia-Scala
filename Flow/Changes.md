@@ -105,6 +105,7 @@
   started system processes.
 - Added `+`, `-` and negation support to **Value**
   - Additional support may be added by registering new implementations to **ValueOperator**
+- **TwoThreadBuffer** now supports timeouts both when reading and writing data
 - Parallel mapping now supports custom builders
 - Added approximate equality functions for **Instant**s
 - Added **DividingIterator**, **WithoutIndexIterator**, **AppendIfDistinctIterator** and **DropCommonPrefixIterator**

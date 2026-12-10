@@ -3,6 +3,7 @@ package utopia.flow.async.context
 import utopia.flow.async.AsyncExtensions._
 import utopia.flow.collection.CollectionExtensions._
 import utopia.flow.collection.immutable.{Empty, Single}
+import utopia.flow.time.TimeExtensions._
 import utopia.flow.time.{Duration, Now}
 import utopia.flow.util.UncertainBoolean.{CertainBoolean, CertainlyFalse, CertainlyTrue}
 import utopia.flow.util.UncertainNumber.{CertainNumber, UncertainInt, zeroOrMore}
@@ -14,6 +15,7 @@ import utopia.flow.view.mutable.async.Volatile
 import utopia.flow.view.mutable.eventful.SettableFlag
 import utopia.flow.view.template.eventful.Flag
 
+import java.time.Instant
 import scala.annotation.tailrec
 import scala.concurrent.ExecutionContext
 import scala.util.{Failure, Success, Try}
@@ -91,13 +93,20 @@ object TwoThreadBuffer
 		def adjustRemainingInputSize(adjustment: Int): Unit
 		
 		/**
-		 * Appends 0-n items to this buffer.
-		 * Blocks until all the specified items have been successfully placed in this buffer.
+		 * Attempts to append 0-n items to this buffer within a time limit.
+		 * Blocks until all items have been successfully placed in this buffer, or until timed out.
 		 * If this buffer becomes full, some data has to be read before new items may be fit in.
 		 * @param items Items to place within this buffer
+		 * @param deadline Deadline for placing the items. If met, stops adding more items.
+		 *                 None if no deadline should be applied.
+		 * @return Returns three values:
+		 *         1. An iterator that yields all items that were NOT placed in this buffer. Empty on success.
+		 *         1. Whether the input stopped receiving more items
+		 *            (indicating that no more items should be pushed in the future)
+		 *         1. Whether this attempt timed out
 		 */
 		@throws[IllegalStateException]("If this buffer has already been closed")
-		def push(items: IterableOnce[A]): Unit
+		def pushBefore(items: IterableOnce[A], deadline: Option[Instant]): (Iterator[A], Boolean, Boolean)
 		
 		
 		// COMPUTED -----------------------
@@ -115,9 +124,90 @@ object TwoThreadBuffer
 		 * Appends an item into this buffer.
 		 * If this buffer is full, blocks until at least one element has been read first.
 		 * @param item An item to add to this buffer
+		 * @return Whether the item was added. False if the input stopped receiving more items.
 		 */
 		@throws[IllegalStateException]("If this buffer has already been closed")
-		def push(item: A): Unit = push(Single(item))
+		def push(item: A): Boolean = !push(Single(item)).hasNext
+		/**
+		 * Appends 0-n items to this buffer.
+		 * Blocks until all the specified items have been successfully placed in this buffer.
+		 * If this buffer becomes full, some data has to be read before new items may be fit in.
+		 * @param items Items to place within this buffer
+		 * @return An iterator that yields the remaining items, in case the input stopped receiving more items.
+		 */
+		@throws[IllegalStateException]("If this buffer has already been closed")
+		def push(items: IterableOnce[A]): Iterator[A] = pushBefore(items, None)._1
+		
+		/**
+		 * Appends an item into this buffer.
+		 * If this buffer is full, blocks until at least one element has been read first.
+		 * @param item Item to append
+		 * @param timeout Duration after this process times out
+		 * @return Returns two values:
+		 *         1. Whether the item was appended
+		 *         1. Whether this process timed out
+		 *
+		 *         Returns (false, false) in situations where the input had stopped receiving more items.
+		 */
+		def pushIn(item: A, timeout: Duration): (Boolean, Boolean) = pushBefore(item, timeout.ifFinite.map { Now + _ })
+		/**
+		 * Attempts to append 0-n items to this buffer within a time limit.
+		 * Blocks until all items have been successfully placed in this buffer, or until timed out.
+		 * If this buffer becomes full, some data has to be read before new items may be fit in.
+		 * @param items Items to place within this buffer
+		 * @param timeout Duration after this process times out
+		 * @return Returns three values:
+		 *         1. An iterator that yields all items that were NOT placed in this buffer. Empty on success.
+		 *         1. Whether the input stopped receiving more items
+		 *            (indicating that no more items should be pushed in the future)
+		 *         1. Whether this attempt timed out
+		 */
+		@throws[IllegalStateException]("If this buffer has already been closed")
+		def pushIn(items: IterableOnce[A], timeout: Duration): (Iterator[A], Boolean, Boolean) =
+			pushBefore(items, timeout.ifFinite.map { Now + _ })
+		
+		/**
+		 * Appends an item into this buffer.
+		 * If this buffer is full, blocks until at least one element has been read first.
+		 * @param item Item to append
+		 * @param deadline Deadline before which appending must succeed.
+		 * @return Returns two values:
+		 *         1. Whether the item was appended
+		 *         1. Whether this process timed out
+		 *
+		 *         Returns (false, false) in situations where the input had stopped receiving more items.
+		 */
+		def pushBefore(item: A, deadline: Instant): (Boolean, Boolean) = pushBefore(item, Some(deadline))
+		/**
+		 * Appends an item into this buffer.
+		 * If this buffer is full, blocks until at least one element has been read first.
+		 * @param item Item to append
+		 * @param deadline Deadline before which appending must succeed. None if no deadline should be placed.
+		 * @return Returns two values:
+		 *         1. Whether the item was appended
+		 *         1. Whether this process timed out
+		 *
+		 *         Returns (false, false) in situations where the input had stopped receiving more items.
+		 */
+		def pushBefore(item: A, deadline: Option[Instant]): (Boolean, Boolean) = {
+			val (remainder, _, timedOut) = pushBefore(Single(item), deadline)
+			remainder.isEmpty -> timedOut
+		}
+		/**
+		 * Attempts to append 0-n items to this buffer within a time limit.
+		 * Blocks until all items have been successfully placed in this buffer, or until timed out.
+		 * If this buffer becomes full, some data has to be read before new items may be fit in.
+		 * @param items Items to place within this buffer
+		 * @param deadline Deadline for placing the items. If met, stops adding more items.
+		 * @return Returns three values:
+		 *         1. An iterator that yields all items that were NOT placed in this buffer. Empty on success.
+		 *         1. Whether the input stopped receiving more items
+		 *            (indicating that no more items should be pushed in the future)
+		 *         1. Whether this attempt timed out
+		 */
+		@throws[IllegalStateException]("If this buffer has already been closed")
+		def pushBefore(items: IterableOnce[A], deadline: Instant): (Iterator[A], Boolean, Boolean) =
+			pushBefore(items, Some(deadline))
 		
 		/**
 		 * Alias for [[push]]
@@ -521,7 +611,6 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 		remainingInputSizeP.once { _.isCertainlyNotPositive } { _ => close() }
 		
 		// Once closed, locks the remaining input size and declares this output as no longer filling
-		// FIXME: It looks like this doesn't happen
 		closedFlag.onceSet {
 			_declaredFilledFlag.setAndLock(true)
 			remainingInputSizeP.setAndLock(0)
@@ -552,26 +641,39 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 			remainingInputSizeP.update { n => (n + adjustment).nonNegative }
 		
 		@tailrec
-		override final def push(items: IterableOnce[A]): Unit = {
+		override def pushBefore(items: IterableOnce[A], deadline: Option[Instant]): (Iterator[A], Boolean, Boolean) = {
+			val start = Now.toInstant
 			val itemsIter = items.iterator
-			if (itemsIter.hasNext) {
+			val maxWait = deadline match {
+				case Some(deadline) => deadline - start
+				case None => Duration.infinite
+			}
+			if (maxWait.isNotNegative && itemsIter.hasNext) {
 				throwIfClosed()
 				// If the input has been closed, ignores all remaining items
 				if (inputIsOpen) {
 					val immediatelyAvailableCapacity = immediately.availableCapacity
 					val wasFull = immediatelyAvailableCapacity <= 0
 					// Waits until there is space within the buffer for at least one item
-					val availableCapacity = {
-						if (wasFull) {
-							val availableAfterWait = capacity - _nonFullFuture.value.waitFor().get.size
-							// If the input was closed during waiting,
-							// declares capacity as 0 and discards the remaining items
-							if (inputIsOpen) availableAfterWait else 0
-						}
+					val (availableCapacity, timedOut) = {
+						if (wasFull)
+							_nonFullFuture.value.waitFor(maxWait) match {
+								case Success(content) =>
+									// If the input was closed, considers the available capacity to be zero,
+									// terminating this process early
+									if (inputIsOpen)
+										(capacity - content.size, false)
+									else
+										0 -> false
+									
+								// Case: Timeout or interruption => Exits
+								case Failure(_) => 0 -> true
+							}
 						else
-							immediatelyAvailableCapacity
+							immediatelyAvailableCapacity -> false
 					}
 					
+					// Case: Allowed to continue => Pushes the next items
 					if (availableCapacity > 0) {
 						// Appends as many items as possible to the buffer
 						val nextAppend = itemsIter.collectNext(availableCapacity)
@@ -582,14 +684,22 @@ class TwoThreadBuffer[A](capacity: Int)(implicit exc: ExecutionContext, log: Log
 						// If there are items which couldn't fit in the buffer, handles them recursively
 						// (i.e. completes another wait iteration)
 						if (itemsIter.hasNext)
-							push(itemsIter)
+							pushBefore(itemsIter, deadline)
+						else
+							(itemsIter, false, false)
 					}
+					// Case: Can't append => Finishes
+					else
+						(itemsIter, !timedOut, timedOut)
 				}
+				// Case: Input already closed => Won't append
+				else
+					(itemsIter, true, false)
 			}
+			// Case: No items to append, or immediately timed out => Finishes
+			else
+				(itemsIter, false, maxWait.isNegative)
 		}
-		
-		
-		// OTHER    ------------------------------
 		
 		private def throwIfClosed() =
 			if (closedFlag.value) throw new IllegalStateException("This buffer has already been closed")
