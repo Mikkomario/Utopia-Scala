@@ -32,6 +32,7 @@
 - Usable states in **VastAiVllmProcessorStatus**, **VastAiServiceState**, and **InstanceState** 
   are now of type **UncertainBoolean**
 - Since Vast AI now uses pagination in `GET /instances`, **ShowInstances** is now a class and accepts a page token
+  - Added new utility functions to **VastAiApiClient** to facilitate instance-querying
 - Returned Vast AI process status models are now named using camel case
 ### Deprecations
 - Renamed various traits and models to be more general:

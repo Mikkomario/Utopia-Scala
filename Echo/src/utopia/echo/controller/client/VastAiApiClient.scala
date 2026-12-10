@@ -10,12 +10,16 @@ import utopia.disciple.controller.{Gateway, RequestRateLimiter}
 import utopia.disciple.model.request.{HttpEntityConvertible, StringBody}
 import utopia.echo.model.request.vastai.ShowInstances
 import utopia.echo.model.vastai.instance.VastAiInstance
+import utopia.flow.async.AsyncExtensions._
+import utopia.flow.async.TryFuture
 import utopia.flow.async.context.{Scheduler, TwoThreadBuffer}
+import utopia.flow.collection.immutable.Single
 import utopia.flow.collection.immutable.range.Span
 import utopia.flow.generic.model.immutable.Value
 import utopia.flow.parse.json.JsonParser
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.logging.Logger
+import utopia.flow.util.result.TryCatch
 import utopia.flow.view.mutable.eventful.MayBeAssignedOnce
 
 import scala.concurrent.{ExecutionContext, Future}
@@ -49,6 +53,12 @@ class VastAiApiClient(override protected val gateway: Gateway, apiKey: String)
 	// COMPUTED --------------------------
 	
 	/**
+	 * @return A future that resolves into all rented Vast AI instances.
+	 *         May yield full or partial failures.
+	 */
+	def instances = _instances("")
+	
+	/**
 	 * Asynchronously reads all currently rented Vast AI instances
 	 * @return Returns two values:
 	 *         1. An iterator / buffer for reading the received instances as they arrive
@@ -65,6 +75,20 @@ class VastAiApiClient(override protected val gateway: Gateway, apiKey: String)
 		// Returns the asynchronously populated buffer & completion future
 		buffer.asInput -> failurePointer.finalStateFuture.map { _.getOrElse(Response.Success(())) }
 	}
+	
+	private def _instances(pageToken: String): Future[TryCatch[Seq[VastAiInstance]]] =
+		send(ShowInstances(pageToken)).tryFlatMapCatching { case (instances, nextPageToken) =>
+			// Case: No more pages => Finishes
+			if (nextPageToken.isEmpty)
+				TryFuture.successCatching(instances)
+			// Case: More pages => Continues recursively and merges the results
+			else
+				_instances(nextPageToken).mapResult {
+					case TryCatch.Success(moreInstances, failures) =>
+						TryCatch.Success(instances ++ moreInstances, failures)
+					case TryCatch.Failure(error) => TryCatch.Success(instances, Single(error))
+				}
+		}
 	
 	
 	// IMPLEMENTED  ----------------------
