@@ -82,13 +82,19 @@ object Scheduler
 				case Some(previously) =>
 					// Case: New wait target is sooner than the previous
 					//       => Notifies the wait lock in order to reset the next wait time
-					if (e.newValue.exists { _ < previously })
-						WaitUtils.notify(waitLock)
-					
-				// Case: First wait target introduced => Starts this loop
-				//       The previous run may still be finishing (its last iteration saw an empty queue).
-				//       makes sure it runs again by setting loopIfRunning.
-				case None => runAsync(loopIfRunning = true)
+					//          (or restarts this loop, if needed)
+					if (e.newValue.exists { _ < previously }) {
+						if (state.isRunning)
+							WaitUtils.notify(waitLock)
+						else
+							runAsync(loopIfRunning = true)
+					}
+				case None =>
+					// Case: First wait target introduced => Starts this loop
+					//       The previous run may still be finishing (its last iteration saw an empty queue).
+					//       makes sure it runs again by setting loopIfRunning.
+					if (e.newValue.isDefined)
+						runAsync(loopIfRunning = true)
 			}
 		}
 		
@@ -149,15 +155,22 @@ object Scheduler
 				Future.delegate(event)
 		}
 		
-		override def cancel(cancelKey: Any): Boolean = queueP.mutate { queue =>
-			var canceled = false
-			val remainder = queue.filterNot { case (_, key, _) =>
-				val cancel = key == cancelKey
-				if (cancel)
-					canceled = true
-				cancel
+		override def cancel(cancelKey: Any): Boolean = {
+			// Removes the events that match the targeted cancel-key
+			val canceledEvents = queueP.mutate { queue =>
+				val (canceledEvents, remainder) = queue.divideWith { case event @ (_, key, action) =>
+					if (key == cancelKey)
+						Left(action)
+					else
+						Right(event)
+				}
+				canceledEvents -> remainder
 			}
-			canceled -> remainder
+			// Resolves / fails the canceled events
+			canceledEvents.foreach { _(false) }
+			
+			// Returns whether any event was canceled
+			canceledEvents.nonEmpty
 		}
 		
 		override protected def iteration(): Option[WaitTarget] = {
