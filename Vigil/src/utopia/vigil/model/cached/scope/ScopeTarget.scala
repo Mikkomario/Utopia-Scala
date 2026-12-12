@@ -1,39 +1,49 @@
 package utopia.vigil.model.cached.scope
 
+import utopia.flow.collection.immutable.Pair
 import utopia.flow.collection.immutable.graph.Graph
-import utopia.flow.collection.immutable.{Empty, Pair}
 import utopia.flow.generic.model.immutable.Value
 import utopia.flow.operator.enumeration.End
 import utopia.flow.operator.enumeration.End.{First, Last}
+import utopia.flow.util.result.TryExtensions._
 import utopia.flow.view.immutable.caching.Lazy
-import utopia.vault.database.{Connection, DatabaseCache}
 import utopia.vault.store.HasId
+import utopia.vigil.database.VigilContext
 import utopia.vigil.database.VigilContext._
-import utopia.vigil.database.access.scope.AccessScope
 import utopia.vigil.database.access.scope.relation.AccessScopeRelations
-import utopia.vigil.model.cached.scope.ScopeTarget.lazyGraphs
+import utopia.vigil.database.access.scope.{AccessScope, AccessScopes}
+import utopia.vigil.model.cached.scope.ScopeTarget.mappingsCache
 import utopia.vigil.model.stored.scope.Scope
 
 object ScopeTarget
 {
 	// ATTRIBUTES   -----------------------
 	
-	private val idByKey = DatabaseCache { (key: String, connection) =>
-		implicit val c: Connection = connection
-		AccessScope.forKey(key).id.pull
-	}
-	private val keyById = DatabaseCache { (id: Int, connection) =>
-		implicit val c: Connection = connection
-		AccessScope(id).key.pull
-	}
-	
-	private val lazyGraphs = Lazy.volatile.resettable {
-		val links = connectionPool.logging { implicit c => AccessScopeRelations.values.parentAndChildIds }
-			.getOrElse(Empty)
-		val childGraph = Graph.withConnections(links.iterator.map { link => (link.first, (), link.second) })
-		val parentGraph = Graph.withConnections(links.iterator.map { link => (link.second, (), link.first) })
-		
-		Pair(parentGraph, childGraph)
+	/**
+	 * Stores scope mappings:
+	 *      1. Scope ID to key
+	 *      1. Scope key to ID
+	 *      1. Scope relation graphs:
+	 *          1. Parent ID to child ID
+	 *          1. Child ID to parent ID
+	 */
+	private val mappingsCache = Lazy.volatile.resettable {
+		connectionPool
+			.tryWith { implicit c =>
+				val scopes = AccessScopes.pull
+				val links = AccessScopeRelations.values.parentAndChildIds
+				
+				val idByKey = scopes.iterator.map { s => s.key.toLowerCase -> s.id }.toMap
+				val keyById = scopes.iterator.map { s => s.id -> s.key }.toMap
+				val childGraph = Graph.withConnections(links.iterator.map { link => (link.first, (), link.second) })
+				val parentGraph = Graph.withConnections(links.iterator.map { link => (link.second, (), link.first) })
+				
+				(idByKey, keyById, Pair(childGraph, parentGraph))
+			}
+			.getOrMap { error =>
+				VigilContext.log(error, "Failed to read scope data from the DB")
+				(Map[String, Int](), Map[Int, String](), Pair.twice(Graph.empty[Int, Unit]))
+			}
 	}
 	
 	
@@ -74,11 +84,15 @@ object ScopeTarget
 	 * Updates the cached data.
 	 * Should be called if new scopes are added.
 	 */
-	def update() = {
-		lazyGraphs.reset()
-		idByKey.cachedValues.foreach { _.reset() }
-		keyById.cachedValues.foreach { _.reset() }
-	}
+	def update() = mappingsCache.reset()
+	/**
+	 * Initializes the cached scope data.
+	 * If this function is not called, the data is initialized lazily instead.
+	 */
+	def initialize(): Unit = mappingsCache.value
+	
+	private def idOfKey(key: String) = mappingsCache.value._1.get(key.toLowerCase)
+	private def keyOfId(id: Int) = mappingsCache.value._2.getOrElse(id, "")
 	
 	private def validId(scopeId: Int): ScopeTarget = new ScopeById(scopeId, validated = true)
 	
@@ -90,6 +104,8 @@ object ScopeTarget
 	 */
 	object InvalidScope extends ScopeTarget
 	{
+		// ATTRIBUTES   -------------------
+		
 		override val isValid: Boolean = false
 		override val id: Int = -1
 		override val key: String = ""
@@ -97,19 +113,32 @@ object ScopeTarget
 		override val parentIdsIterator: Iterator[Int] = Iterator.empty
 		override val grantedScopesIterator: Iterator[ScopeTarget] = Iterator.empty
 		
+		
+		// IMPLEMENTED  ------------------
+		
 		override def toString: String = "invalid"
 	}
 	
 	private class ScopeById(override val id: Int, validated: Boolean) extends ScopeTarget
 	{
-		override lazy val key: String = keyById(id).value
+		// ATTRIBUTES   ------------------
+		
+		override lazy val key: String = keyOfId(id)
 		override lazy val isValid: Boolean = validated || key.nonEmpty
+		
+		
+		// IMPLEMENTED  ------------------
 		
 		override def toString: String = s"scope #$id"
 	}
 	private class ScopeByKey(override val key: String) extends ScopeTarget
 	{
-		private lazy val _id = idByKey(key.toLowerCase).value
+		// ATTRIBUTES   ------------------
+		
+		private lazy val _id = idOfKey(key)
+		
+		
+		// IMPLEMENTED  ------------------
 		
 		override def id: Int = _id.getOrElse(-1)
 		override def isValid: Boolean = _id.isDefined
@@ -188,5 +217,5 @@ trait ScopeTarget extends HasId[Int]
 		grantedScopeIds.contains(id) || parentIdsIterator.exists(grantedScopeIds.contains)
 		
 	private def relatedIdsIterator(targetSide: End) =
-		lazyGraphs.value(targetSide)(id).allNodesIterator.drop(1).map { _.value }
+		mappingsCache.value._3(targetSide)(id).allNodesIterator.drop(1).map { _.value }
 }
