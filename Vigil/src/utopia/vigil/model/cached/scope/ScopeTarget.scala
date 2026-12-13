@@ -35,10 +35,10 @@ object ScopeTarget
 				
 				val idByKey = scopes.iterator.map { s => s.key.toLowerCase -> s.id }.toMap
 				val keyById = scopes.iterator.map { s => s.id -> s.key }.toMap
-				val childGraph = Graph.withConnections(links.iterator.map { link => (link.first, (), link.second) })
 				val parentGraph = Graph.withConnections(links.iterator.map { link => (link.second, (), link.first) })
+				val childGraph = Graph.withConnections(links.iterator.map { link => (link.first, (), link.second) })
 				
-				(idByKey, keyById, Pair(childGraph, parentGraph))
+				(idByKey, keyById, Pair(parentGraph, childGraph))
 			}
 			.getOrMap { error =>
 				VigilContext.log(error, "Failed to read scope data from the DB")
@@ -215,7 +215,11 @@ trait ScopeTarget extends HasId[Int]
 	 */
 	def isContainedWithin(grantedScopeIds: Set[Int]): Boolean =
 		grantedScopeIds.contains(id) || parentIdsIterator.exists(grantedScopeIds.contains)
-		
+	
+	/**
+	 * @param targetSide Granted = Last, Parents = First
+	 * @return An iterator that yields the related scope IDs
+	 */
 	private def relatedIdsIterator(targetSide: End) =
 		mappingsCache.value._3(targetSide)(id).allNodesIterator.drop(1).map { _.value }
 }

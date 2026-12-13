@@ -77,7 +77,7 @@ class ScopeNode(readScope: ScopeTarget, editScope: ScopeTarget, target: ScopeTar
 						case Some(response) =>
 							// Checks whether this scope is accessible using the current token
 							RequestResult(response.toModelWithAccessibleScopeIds(
-								AccessTokenScopes.usable.ofToken(token.id).scopeIds.toSet))
+								AccessTokenScopes.directlyUsable.ofToken(token.id).scopeIds.toSet))
 						case None => NotFound -> s"$target is not a registered scope"
 					}
 			}

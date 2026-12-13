@@ -109,7 +109,7 @@ abstract class AccessScopes[A, +Repr <: TargetingManyLike[_, Repr, _]](wrapped: 
 	/**
 	 * @return Access to root level scopes (i.e. scopes not nested under any other scope)
 	 */
-	def root = join(Single(ScopeRelationDbModel.grantedScopeId.column), JoinType.Right)
+	def root = join(Single(ScopeRelationDbModel.grantedScopeId.column), JoinType.Left)
 		.filter { ScopeRelationDbModel.parentScopeId.isNull }
 }
 

@@ -44,7 +44,7 @@ trait AuthContext[+A] extends RequestContext[A]
 	 *         Doesn't include indirectly granted scope IDs.
 	 */
 	def directlyAccessibleScopeIds(implicit token: TokenIdRefs) =
-		AccessTokenScopes.ofToken(token.id).usable.scopeIds
+		AccessTokenScopes.ofToken(token.id).directlyUsable.scopeIds
 	
 	
 	// OTHER    -----------------------

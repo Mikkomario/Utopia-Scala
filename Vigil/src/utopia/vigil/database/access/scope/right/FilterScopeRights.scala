@@ -22,7 +22,7 @@ trait FilterScopeRights[+Repr] extends Filterable[Repr]
 	/**
 	 * @return Copy of this access limited to scopes that are directly usable
 	 */
-	def usable = withDirectlyUsable(true)
+	def directlyUsable = withDirectlyUsable(true)
 	
 	
 	// OTHER	--------------------

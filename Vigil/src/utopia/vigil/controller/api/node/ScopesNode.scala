@@ -80,8 +80,9 @@ class ScopesNode(readScope: ScopeTarget, editScope: ScopeTarget) extends ApiNode
 			case _ =>
 				context.authorizedFor(readScope) { (token, connection) =>
 					implicit val c: Connection = connection
+					val accessibleScopeIds = AccessTokenScopes.directlyUsable.ofToken(token.id).scopeIds.toSet
 					RequestResult(AccessScopes.root.root.pullResponseModels.map { scope =>
-						scope.toModelWithAccessibleScopeIds(AccessTokenScopes.usable.ofToken(token.id).scopeIds.toSet)
+						scope.toModelWithAccessibleScopeIds(accessibleScopeIds)
 					})
 				}
 		}

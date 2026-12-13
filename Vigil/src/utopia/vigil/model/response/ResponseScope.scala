@@ -5,6 +5,7 @@ import utopia.flow.generic.casting.ValueConversions._
 import utopia.flow.generic.model.immutable.Model
 import utopia.flow.generic.model.template.ModelConvertible
 import utopia.vault.store.HasId
+import utopia.vigil.model.cached.scope.ScopeTarget
 
 /**
  * A response model representing a single authentication scope
@@ -29,6 +30,6 @@ case class ResponseScope(id: Int, name: String, grants: Seq[ResponseScope] = Emp
 	 * @return A model representation of this scope including "accessible" properties
 	 */
 	def toModelWithAccessibleScopeIds(accessibleIds: Set[Int]): Model =
-		Model.from("id" -> id, "name" -> name, "accessible" -> accessibleIds.contains(id),
+		Model.from("id" -> id, "name" -> name, "accessible" -> ScopeTarget.id(id).isContainedWithin(accessibleIds),
 			"grants" -> grants.map { _.toModelWithAccessibleScopeIds(accessibleIds) })
 }
