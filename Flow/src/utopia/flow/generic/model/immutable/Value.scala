@@ -146,6 +146,12 @@ case class Value(content: Option[Any], dataType: DataType)
 	def getModel = modelOr()
 	
 	def tryString = getTry(StringType) { _.getString }
+	def tryNonEmptyString = tryString.flatMap { str =>
+		if (str.isEmpty)
+			Failure(new DataTypeException(s"Can't cast $valueDescription to a non-empty string"))
+		else
+			Success(str)
+	}
 	def tryInt = tryGetNonEmpty(int)("Int")
 	def tryDouble = tryGetNonEmpty(double)("Double")
 	def tryFloat = tryGetNonEmpty(float)("Float")
@@ -161,6 +167,12 @@ case class Value(content: Option[Any], dataType: DataType)
 	def tryMonth = tryGetNonEmpty(month)("Month")
 	def tryYearMonth = tryGetNonEmpty(yearMonth)("YearMonth")
 	def tryVector = getTry(VectorType) { _.getVector }
+	def tryNonEmptyVector = tryVector.flatMap { vector =>
+		if (vector.isEmpty)
+			Failure(new DataTypeException(s"Can't cast $valueDescription to a non-empty vector"))
+		else
+			Success(vector)
+	}
 	def tryPair = tryGetNonEmpty(pair)("Pair")
 	def tryModel = getTry(ModelType) { _.getModel }
 	

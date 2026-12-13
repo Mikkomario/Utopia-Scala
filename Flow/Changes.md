@@ -211,6 +211,7 @@
   - Object
     - Added `.emptyVector`
   - Instance
+    - Added `.tryNonEmptyString` and `.tryNonEmptyVector`
     - Added `.getModelOrString`
     - Added a new `.castTo(Iterable)` variant
 ### Other changes
