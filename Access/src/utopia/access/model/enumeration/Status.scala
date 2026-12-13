@@ -11,7 +11,7 @@ object Status extends OpenEnumeration[Status, Int]
 	introduce(OK, Created, Accepted,
 		NoContent, MovedPermanently, Found, SeeOther, NotModified, TemporaryRedirect, PermanentRedirect,
 		BadRequest, Unauthorized, PaymentRequired, Forbidden, NotFound,
-		MethodNotAllowed, NotAcceptable, Teapot, Locked, TooEarly, TooManyRequests, NoResponse,
+		MethodNotAllowed, NotAcceptable, RequestTimeout, Teapot, Locked, TooEarly, TooManyRequests, NoResponse,
 		InternalServerError, NotImplemented, ServiceUnavailable)
 	
 	
@@ -232,6 +232,14 @@ object Status extends OpenEnumeration[Status, Int]
 	 * for the resource, allowing the user to choose, although no standard way for this is defined.
 	 */
 	case object NotAcceptable extends Status("Not Acceptable", 406, isTemporary = false, doNotRepeat = true)
+	
+	/**
+	 * This response is sent on an idle connection by some servers, even without any previous request by the client.
+	 * It means that the server would like to shut down this unused connection.
+	 * This response is used much more since some browsers use HTTP pre-connection mechanisms to speed up browsing.
+	 * Some servers may shut down a connection without sending this message.
+	 */
+	case object RequestTimeout extends Status("Request Timeout", 408, isTemporary = true, doNotRepeat = false)
 	
 	/**
 	 * The HTTP 418 I'm a teapot status response code indicates that the server refuses to brew coffee
