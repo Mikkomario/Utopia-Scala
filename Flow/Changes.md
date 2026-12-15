@@ -62,8 +62,9 @@
 - Bugfix to **OptimizedChanging** `.declareChangingStopped()`, which previously could throw in multithreaded use-cases.
 - Bugfix to **Pair** to **String** -**Value**-converstion
 - Bugfixes to ActionQueue:
-  - Constructor now throws if `maxWidth` is 0
+  - Fixed a bug that could cause the a partially full queue state to not get updated and `emptyFuture` to never resolve
   - `startFuture` now resolves correctly
+  - Constructor now throws if `maxWidth` is 0
 - Added handling for cases where the parameter function `f` throws in **MappingFunnel**
 ### Deprecations
 - Deprecated **CsvReader** in favor of the new **CsvRows** object

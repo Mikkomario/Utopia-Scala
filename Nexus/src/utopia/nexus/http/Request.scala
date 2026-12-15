@@ -38,7 +38,7 @@ class Request(method: Method, targetUrl: String, val pathOption: Option[Path] = 
 			case Some(path) => path.parts
 			case None => Empty
 		},
-		parameters, headers, rawCookies, created)
+		parameters, headers, "", rawCookies, created)
 {
     // OPERATORS    ----------------------------
     

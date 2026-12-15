@@ -5,6 +5,7 @@
 - Added **ServiceUnavailableLogic** to use as a placeholder **ServletLogic** implementation.
 ### Other changes
 - Built with Scala v2.13.18 and JDK 21
+- Added reading of the client's IP address. It is stored to **Request**'s new `.clientIp` property.
 - Added an implicit conversion from a function to **ServletLogic** 
 
 ## v1.3.4 - 15.03.2026

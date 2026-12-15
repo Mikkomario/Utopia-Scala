@@ -627,9 +627,6 @@ object ActionQueue
 		
 		// OTHER	----------------------
 		
-		/**
-		 * Makes sure the queue is not left untended
-		 */
 		@tailrec
 		protected final def updateProcessors(): Boolean = {
 			// Updates the current processors
@@ -673,8 +670,13 @@ object ActionQueue
 					// Case: Listening is only needed for updating the empty state
 					//       => Listens to the first process only
 					case Some(firstProcess) =>
-						firstProcess.addCompletionListener(updateProcessorsListener)
-						true
+						// Case: The first process had already finished and did not accept the listener
+						//       => Updates the processor state recursively
+						if (firstProcess.addCompletionListener(updateProcessorsListener))
+							updateProcessors()
+						// Case: Listener added to a running process => Finishes
+						else
+							true
 						
 					// Case: No listening was needed => Returns whether idle (confirms)
 					case None => queue.nonEmpty || processorsP.nonEmpty

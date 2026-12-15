@@ -64,7 +64,7 @@ object InstanceState
 	 */
 	case object Loading extends InstanceState
 	{
-		override val keys: Seq[String] = Vector("loading", "creating")
+		override val keys: Seq[String] = Vector("loading", "creating", "created")
 		override val instanceIsUsable: UncertainBoolean = false
 		override val instanceShouldBeUsed: UncertainBoolean = false
 		override val instanceMayBecomeUsable: UncertainBoolean = true

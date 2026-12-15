@@ -24,7 +24,7 @@ import utopia.flow.collection.CollectionExtensions._
 import utopia.flow.collection.immutable.Pair
 import utopia.flow.event.model.ChangeResponse.{Continue, Detach}
 import utopia.flow.generic.casting.ValueConversions._
-import utopia.flow.generic.model.immutable.Model
+import utopia.flow.generic.model.immutable.{Model, Value}
 import utopia.flow.parse.file.FileExtensions._
 import utopia.flow.parse.string.StringFrom
 import utopia.flow.time.Now
@@ -33,6 +33,7 @@ import utopia.flow.util.StringExtensions._
 import utopia.flow.util.result.MayHaveFailed.AlwaysSuccess
 import utopia.flow.util.result.TryCatch
 import utopia.flow.util.result.TryExtensions._
+import utopia.flow.util.EitherExtensions._
 import utopia.flow.util.{Env, NotEmpty}
 import utopia.flow.view.immutable.View
 import utopia.flow.view.immutable.caching.Lazy
@@ -667,7 +668,8 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 			// TODO: Add handling for infinite loops
 			if (offers.hasSize > 1 && hurryFlag.isNotSet)
 				resultFuture.tryFlatMapFailure { error =>
-					log(error, "Failed to accept an offer")
+					log(error, "Failed to accept an offer",
+						Model.from("requestBody" -> request.body.leftOption.getOrElse(Value.empty)))
 					selectFromOffers(offers.filterNot { _.id == offer.id }, requiredDiskSpace, hurryFlag)
 				}
 			else

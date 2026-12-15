@@ -39,11 +39,12 @@ object Request
   * @param path Path to the targeted resource. Default = empty.
   * @param parameters Query (or post) parameters specified in this request. Default = empty.
   * @param headers Headers provided with this request (default = empty)
-  * @param cookies Cookies provided with this request (default = empty)
+  * @param clientIp The client's IP address. Empty if unavailable. Note: May point to the last applicable proxy.
+ * @param cookies Cookies provided with this request (default = empty)
  * @param created Creation time of this request (default = Now)
  */
 case class Request[+A](method: Method, body: A, url: String, path: Seq[String] = Empty,
-                       parameters: Model = Model.empty, headers: Headers = Headers.empty,
+                       parameters: Model = Model.empty, headers: Headers = Headers.empty, clientIp: String = "",
                        cookies: Iterable[Cookie] = Empty, created: Instant = Now)
 	extends Headered[Request[A]] with View[A] with MaybeEmpty[Request[A]]
 {

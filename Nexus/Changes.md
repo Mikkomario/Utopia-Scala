@@ -20,6 +20,8 @@
 ### New methods
 - **StreamOrReader**
   - Added `.bufferAsNdJson` and `.bufferUsing(ReadInput)`
+- **Request**
+  - Added `.clientIp`
 - **RequestResult**
   - Object
     - Added `.emptyArray`

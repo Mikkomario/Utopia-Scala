@@ -167,6 +167,8 @@ object HttpExtensions
 						.toOptimizedSeq
 				case None => Empty
 			}
+			// Determines client IP
+			val clientIp = Option(r.getRemoteAddr).getOrElse("")
 			// Parses the request body
 			val body = {
 				// Case: Content-length specified as 0 => Expects there to be no body
@@ -180,7 +182,7 @@ object HttpExtensions
 							.getOrElse(StandardCharsets.UTF_8)
 					}) { r.getInputStream } { r.getReader }
 			}
-			Request(method, body, url, path, params, headers, cookies)
+			Request(method, body, url, path, params, headers, clientIp, cookies)
 		}
 		
 		/**
