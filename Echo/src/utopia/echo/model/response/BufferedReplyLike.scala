@@ -22,11 +22,12 @@ object BufferedReplyLike
 {
 	// ATTRIBUTES   ------------------------
 	
-	private lazy val invalidArrayRegex =
+	private val invalidArrayRegex =
 		Regex.escape(',') + Regex.whitespaceOrNewline.anyTimes.withinParentheses + Regex.escape(']')
-	private lazy val lineCommentRegex =
+	// FIXME: I don't think the response is supposed to contain newlines, so this seems redundant
+	private val lineCommentRegex =
 		Regex.escape('/').times(2) + (!Regex.newLine.anyTimes).withinParentheses + Regex.newLine
-	private lazy val escapedEscapeRegex = Regex.escape('\\').times(2)
+	private val escapedEscapeRegex = Regex.escape('\\').times(2)
 }
 
 /**
@@ -103,10 +104,11 @@ trait BufferedReplyLike[+Repr] extends ReplyLike[Repr]
 						val defaultResult = JsonBunny.munch(parsedPart)
 						// Sometimes the parsing fails because of ",]" text entries.
 						// Attempts to remove these, just in case.
-						// Removes comments as well
+						// Removes comments and control characters as well
 						defaultResult.orElse {
 							val fixedStr = parsedPart
-								.replaceEachMatchOf(invalidArrayRegex, "]").replaceEachMatchOf(lineCommentRegex, "\n")
+								.replaceEachMatchOf(invalidArrayRegex, "]").replaceEachMatchOf(lineCommentRegex, "\\n")
+								.stripControlCharacters
 							if (fixedStr.length == parsedPart.length)
 								defaultResult.mapFailure { new ParseException(s"Failed to parse '$text'", _) }
 							else
