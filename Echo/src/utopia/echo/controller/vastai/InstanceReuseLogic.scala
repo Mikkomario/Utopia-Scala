@@ -112,7 +112,7 @@ trait InstanceReuseLogic
 	/**
 	 * @return Copy of this logic that only includes reusable (i.e. stopped) instances.
 	 */
-	def onlyReusable = filter { _.filter { _.status.current.value == Stopped } }
+	def onlyReusable = filter { _.filter { _.status.actual.value == Stopped } }
 	
 	
 	// OTHER    ---------------------------

@@ -19,7 +19,7 @@ import utopia.echo.model.request.vastai.DestroyInstance
 import utopia.echo.model.response.openai.BufferedOpenAiReply
 import utopia.echo.model.tokenization.{RequestCount, TokenCount}
 import utopia.echo.model.unit.ByteCount
-import utopia.echo.model.vastai.instance.InstanceState.{Active, Loading, Unknown}
+import utopia.echo.model.vastai.instance.InstanceState.{Active, Loading, Stopped, Unknown}
 import utopia.echo.model.vastai.instance.{BasicInstanceInfo, NewInstanceFoundation, VastAiInstance}
 import utopia.echo.model.vastai.process.VastAiServiceState.Hosting
 import utopia.echo.model.vastai.process.VastAiServiceState.VastAiServicePhase.{NotStarted, Serving, Stopping}
