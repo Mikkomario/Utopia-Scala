@@ -12,7 +12,7 @@ import utopia.flow.generic.model.template.ModelConvertible
 import utopia.flow.operator.MaybeEmpty
 import utopia.flow.operator.equality.EqualsExtensions._
 import utopia.flow.parse.string.Regex
-import utopia.flow.time.Now
+import utopia.flow.time.{Duration, Now}
 import utopia.flow.time.TimeExtensions._
 import utopia.flow.util.StringExtensions._
 import utopia.flow.util.{Mutate, NotEmpty, UncertainBoolean}
@@ -641,6 +641,17 @@ case class Headers private(fields: Map[String, String]) extends ModelConvertible
 	  * @return A copy of these headers with an authorization header containing specified token
 	  */
 	def withBearerAuthorization(token: String) = withAuthorization(s"Bearer $token")
+	
+	/**
+	 * @param retryAfter Duration after which another attempt should be made
+	 * @return A copy of these headers with the specified Retry-After value.
+	 */
+	def withRetryAfter(retryAfter: Duration) = {
+		if (retryAfter.isFinite)
+			withHeader("Retry-After", retryAfter.toSeconds.toString)
+		else
+			this
+	}
 	
 	// TODO: Implement support for following predefined headers:
 	// https://en.wikipedia.org/wiki/List_of_HTTP_header_fields

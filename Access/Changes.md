@@ -5,7 +5,7 @@
 - **ContentCategory.Application**
   - Added `.ndJson`
 - **Headers**
-  - Added `.retryAfter`
+  - Added `.retryAfter` and `withRetryAfter(Duration)`
   - Added `.prefersType(ContentType, ContentType)`
 ### Other changes
 - Built with Scala v2.13.18 and JDK 21
