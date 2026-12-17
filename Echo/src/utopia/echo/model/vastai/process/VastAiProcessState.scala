@@ -64,11 +64,18 @@ object VastAiProcessState
 	 */
 	case object NotStarted extends VastAiProcessState
 	{
+		// ATTRIBUTES   -----------------
+		
 		override val wrapped: ProcessState = ProcessState.NotStarted
 		override val instanceStatus: Option[InstanceStatus] = None
 		override val isUsable: UncertainBoolean = false
 		override val shouldBeUsed: UncertainBoolean = false
 		override val mayBecomeUsable: UncertainBoolean = UncertainBoolean
+		
+		
+		// IMPLEMENTED  -----------------
+		
+		override def toString: String = "not started"
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = {
 			if (status.actual.value == Active)
@@ -84,11 +91,18 @@ object VastAiProcessState
 	 */
 	case object Starting extends VastAiProcessState
 	{
+		// ATTRIBUTES   ---------------------------
+		
 		override val wrapped: ProcessState = ProcessState.Running
 		override val instanceStatus: Option[InstanceStatus] = None
 		override val isUsable: UncertainBoolean = false
 		override val shouldBeUsed: UncertainBoolean = false
 		override val mayBecomeUsable: UncertainBoolean = true
+		
+		
+		// IMPLEMENTED  ---------------------------
+		
+		override def toString: String = "starting"
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = {
 			if (status.actual.value == Active)
@@ -104,11 +118,18 @@ object VastAiProcessState
 	 */
 	case class Running(status: InstanceStatus) extends VastAiProcessState
 	{
+		// ATTRIBUTES   ------------------------
+		
 		override val wrapped: ProcessState = ProcessState.Running
 		override val instanceStatus: Option[InstanceStatus] = Some(status)
 		override val isUsable: UncertainBoolean = status.instanceIsUsable
 		override val shouldBeUsed: UncertainBoolean = status.instanceShouldBeUsed
 		override val mayBecomeUsable: UncertainBoolean = status.instanceMayBecomeUsable
+		
+		
+		// IMPLEMENTED  -------------------------
+		
+		override def toString: String = s"running ($status)"
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = Running(status)
 	}
@@ -134,6 +155,15 @@ object VastAiProcessState
 			case None => false
 		}
 		
+		override def toString: String = {
+			val verb = if (destroying) "destroying" else "stopping"
+			val instanceStr = instanceStatus match {
+				case Some(status) => status.toString
+				case None => "no instance"
+			}
+			s"$verb ($instanceStr)"
+		}
+		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState =
 			copy(instanceStatus = Some(status))
 	}
@@ -143,11 +173,18 @@ object VastAiProcessState
 	 */
 	case class Terminated(destroyed: Boolean) extends VastAiProcessState
 	{
+		// ATTRIBUTES   -----------------------
+		
 		override val wrapped: ProcessState = ProcessState.Stopped
 		override val instanceStatus: Option[InstanceStatus] = None
 		override val isUsable: UncertainBoolean = false
 		override val shouldBeUsed: UncertainBoolean = false
 		override val mayBecomeUsable: UncertainBoolean = false
+		
+		
+		// IMPLEMENTED  -----------------------
+		
+		override def toString: String = if (destroyed) "destroyed" else "stopped"
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = this
 	}
@@ -173,6 +210,10 @@ object VastAiProcessState
 		
 		
 		// IMPLEMENTED  ----------------------
+		
+		override def toString: String =
+			s"failed after $previousStatus: ${ cause.getClass.getSimpleName }: ${ cause.getMessage }${
+				remainingInstanceId.map { id => s" (instance #$id remains alive!)" }.mkString }"
 		
 		override def withInstanceStatus(status: InstanceStatus): VastAiProcessState = this
 	}

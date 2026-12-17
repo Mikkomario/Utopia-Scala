@@ -4,7 +4,7 @@ import utopia.annex.model.response.{RequestFailure, RequestResult, Response}
 import utopia.annex.util.RequestResultExtensions._
 import utopia.echo.controller.client.VastAiApiClient
 import utopia.echo.model.request.vastai.{DestroyInstance, ShowInstance, StopOrStartInstance}
-import utopia.echo.model.vastai.instance.InstanceState.{Loading, Stopped}
+import utopia.echo.model.vastai.instance.InstanceState.Stopped
 import utopia.echo.model.vastai.instance.{LiveInstance, VastAiInstance}
 import utopia.echo.model.vastai.process.VastAiProcessState
 import utopia.echo.model.vastai.process.VastAiProcessState._
@@ -217,6 +217,18 @@ class VastAiProcess(settings: VastAiProcessSettings)
 	 */
 	def lastStatusChangeTime = _lastStatusChangeTimeP.value
 	
+	private def debugStatusStr = {
+		val now = Now.toInstant
+		val instanceStr = instance match {
+			case Some(instance) =>
+				val changeTime = _lastStatusChangeTimeP.value
+				s"${ instance.status } since ${ changeTime.toLocalTime.toStringWithSeconds } (${
+					(now - changeTime).description })"
+			case None => "no instance"
+		}
+		s"- State: $detailedState\n- Instance: $instanceStr\n- Runtime: ${ (now - startTime).description }"
+	}
+	
 	
 	// IMPLEMENTED  -------------------------
 	
@@ -237,7 +249,7 @@ class VastAiProcess(settings: VastAiProcessSettings)
 						if (!terminationRequested) {
 							val destroys = forceKill || instanceState.orElse(instance).forall(shouldDestroy)
 							debugLog(s"Terminating the Vast AI process and ${
-								if (destroys) "destroying" else "stopping" } the instance #$instanceId")
+								if (destroys) "destroying" else "stopping" } the instance #$instanceId.\n$debugStatusStr")
 							val resultFuture = client.send(
 								if (destroys) DestroyInstance(instanceId) else StopOrStartInstance(instanceId).stop)
 							terminationStartPromise.success(destroys -> resultFuture)
@@ -296,7 +308,8 @@ class VastAiProcess(settings: VastAiProcessSettings)
 									}
 								
 								// If the instance was stopped (reused), starts it
-								if (instance.status.actual.value == Stopped)
+								if (instance.status.actual.value == Stopped) {
+									debugLog(s"The instance was stopped. Requests it to start.\n$debugStatusStr")
 									client.send(StopOrStartInstance(instance.id)
 										.deprecatingIf(terminationRequestedView).start)
 										.forResult {
@@ -308,7 +321,8 @@ class VastAiProcess(settings: VastAiProcessSettings)
 												debugLog("Failed to start a reused instance => Terminates")
 												terminate(instanceState = Some(instanceP.value), forceKill = true)
 										}
-							
+								}
+								
 							// Case: Failed to acquire the initial instance => Proceeds to destroy the instance
 							case failure: RequestFailure =>
 								debugLog(s"Failed to acquire the initial instance #$instanceId version")
@@ -324,20 +338,20 @@ class VastAiProcess(settings: VastAiProcessSettings)
 						debugLog("Termination initiated. Waiting for completion...")
 						terminationFuture.waitForResult(15.minutes) match {
 							case _: Response.Success[_] =>
-								debugLog("Terminated")
 								_stateP.value = Terminated(destroyed = destroying)
 								_destroyedFlag.set()
+								debugLog(s"Terminated\n$debugStatusStr")
 								
 							case failure: RequestFailure =>
-								debugLog("Termination failed")
 								_stateP.update { previousState =>
 									Failed(failure.cause, previousState, Some(instanceId))
 								}
+								debugLog(s"Termination failed\n$debugStatusStr")
 						}
 					case Failure(error) =>
-						log(error, "Unexpected failure while waiting for instance termination")
-						debugLog(s"Interrupted before termination: ${ error.getMessage }")
 						_stateP.update { previousState => Failed(error, previousState, Some(instanceId)) }
+						log(error, "Unexpected failure while waiting for instance termination")
+						debugLog(s"Interrupted before termination: ${ error.getMessage }\n$debugStatusStr")
 				}
 				// Finalizes the state
 				hurryFlag.removeListener(terminateOnStop)

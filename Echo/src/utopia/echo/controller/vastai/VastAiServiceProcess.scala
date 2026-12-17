@@ -29,11 +29,11 @@ import utopia.flow.parse.file.FileExtensions._
 import utopia.flow.parse.string.StringFrom
 import utopia.flow.time.Now
 import utopia.flow.time.TimeExtensions._
+import utopia.flow.util.EitherExtensions._
 import utopia.flow.util.StringExtensions._
 import utopia.flow.util.result.MayHaveFailed.AlwaysSuccess
 import utopia.flow.util.result.TryCatch
 import utopia.flow.util.result.TryExtensions._
-import utopia.flow.util.EitherExtensions._
 import utopia.flow.util.{Env, NotEmpty}
 import utopia.flow.view.immutable.View
 import utopia.flow.view.immutable.caching.Lazy
@@ -145,7 +145,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 	/**
 	 * The process used for managing the Vast AI instance
 	 */
-	private val vastAiProcess = VastAiProcess.withSettings(settings.processSettings)
+	private val vastAiProcess: VastAiProcess = VastAiProcess.withSettings(settings.processSettings)
 		.withDestructionLogic { instance =>
 			// Includes the service state for the destroy-check
 			val runtime = Now - _startTime
@@ -192,6 +192,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 										// Initializes the assumed service state
 										assumedServiceState = onInstanceReuse(instance)
 										stateP.value = AcquiringInstance(instance)
+										debugLog(s"Prepares to reuse instance #$instanceId")
 										instance.id
 									}
 							}
@@ -260,7 +261,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 	
 	// If requests start timing out, starts the shutdown process
 	requestTimedOutStateP.onceSet { _ =>
-		debugLog("Stopping because of a request timeout")
+		debugLog(s"Stopping because of a request timeout\n$debugStatusStr")
 		stop()
 	}
 	
@@ -460,6 +461,33 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 	 */
 	protected def forwardedPorts = forwardedPortsView.map { _.value }
 	
+	/**
+	 * @return A string that contains debugging information for logging
+	 */
+	protected def debugStatusStr = {
+		val now = Now.toInstant
+		val instanceStr = instanceStatus match {
+			case Some(status) =>
+				val lastChange = lastInstanceStatusChangeTime
+				s"$status since ${ lastChange.toLocalTimeString } (${ (now - lastChange).description })"
+			case None => "no instance"
+		}
+		val loadCompletionStr = _loadCompletionTime match {
+			case Some(loaded) => s"${ loaded.toLocalTimeString } (${ (now - loaded).description } ago)"
+			case None => "N/A"
+		}
+		val hostDurationStr = hostingStartTime match {
+			case Some(hostStarted) => (stopTime.getOrElse(now) - hostStarted).description
+			case None => "N/A"
+		}
+		val timeoutStr = requestTimedOutStateP.value match {
+			case Some(timeoutStatus) => s"\n- Timed out at $timeoutStatus"
+			case None => ""
+		}
+		s"- State: $detailedState / ${ vastAiProcess.detailedState }\n- Instance: $instanceStr\n- Runtime: ${
+			(now - _startTime).description }\n- Loaded: $loadCompletionStr\n- Hosted: $hostDurationStr$timeoutStr"
+	}
+	
 	
 	// IMPLEMENTED  ----------------------
 	
@@ -517,6 +545,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 									Some(statusUpdateDl)
 								// Case: Timed out => Marks loading as failed
 								else {
+									debugLog(s"Loading timed out at a stale status\n$debugStatusStr")
 									loadingResultP.trySet(false)
 									None
 								}
@@ -526,7 +555,12 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 					// Updates the loading result once the instance has finished loading
 					instance.loadedFuture.onComplete {
 						case Success(loaded) =>
-							debugLog(s"Instance loading resolved as: ${ if (loaded) "loaded" else "failed" }")
+							debugLog({
+								if (loaded)
+									"Instance loaded successfully"
+								else
+									s"Instance loading failed\n$debugStatusStr"
+							})
 							loadingResultP.trySet(loaded)
 						case Failure(error) =>
 							log(error, "Unexpected failure while waiting for the instance to load")
@@ -559,10 +593,11 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 					.failure.foreach { error =>
 						clientP.trySet(Failure(error))
 						log(error, "Failure while attempting to host the vLLM API")
+						debugLog(debugStatusStr)
 					}
 			// Case: Instance failed to load => Completes the client pointer, if not already completed
 			else {
-				debugLog("Instance failed to load")
+				debugLog(s"Instance failed to load\n$debugStatusStr")
 				clientP.trySet(Failure(new IllegalStateException("The Vast AI instance failed to load")))
 			}
 		}
@@ -582,7 +617,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 					case VastAiProcessState.Failed(cause, _, remainingId) =>
 						remainingId.foreach { remainingId =>
 							log(cause, s"Failed to terminate Vast AI instance", Model.from("instanceId" -> remainingId))
-							debugLog(s"Failed to terminate Vast AI instance: ${ cause.getMessage }")
+							debugLog(s"Failed to terminate Vast AI instance: ${ cause.getMessage }\n$debugStatusStr")
 						}
 						Some(false)
 						
@@ -607,6 +642,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 								case Failure(error) => HostingResult.Failed(error)
 							},
 							instance = vastAiProcess.instance, destroying = destroying)
+						debugLog(s"Entered stopping phase: $detailedState")
 						
 					// Case: The underlying process is still running => Continues tracking it
 					case None => Continue
@@ -623,7 +659,8 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 				val hostingResult = state match {
 					case StoppingInstance(hostingResult, _, _) => hostingResult
 					case state =>
-						log(s"${ vastAiProcess.instanceId.mkString }: Unexpected state after instance-destruction: $state")
+						log(s"Unexpected state after instance-destruction",
+							Model.from("instanceId" -> instanceId, "state" -> state.toString))
 						HostingResult.Failed(new IllegalStateException("Unexpected state at instance destruction"))
 				}
 				hostingResult -> Stopped(hostingResult, vastAiProcess.detailedState, vastAiProcess.instance,
@@ -647,7 +684,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 	 * Logs an entry in the debug logger, if applicable
 	 * @param entry Entry to log (call-by-name)
 	 */
-	protected def debugLog(entry: => String) = settings.processSettings.debugLogger.foreach { logger =>
+	protected def debugLog(entry: => String): Unit = settings.processSettings.debugLogger.foreach { logger =>
 		logger { _.println(s"${ Now.toLocalTime.toStringWithSeconds }: ${
 			instanceId.mkString.appendIfNotEmpty(": ") }$entry") }
 	}
@@ -713,7 +750,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 					
 					// Updates the state once requested to stop
 					hurryFlag.onceSet {
-						debugLog("Starting the service shutdown process")
+						debugLog(s"Starting the service shutdown process\n$debugStatusStr")
 						// Timeout is not possible at this point, anymore
 						requestTimedOutStateP.lock()
 						
@@ -826,7 +863,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 							// Logs the encountered error, if applicable
 							hostingResult.failure.foreach { error =>
 								log(error, "Hosting attempt failed => Retries")
-								debugLog(s"Hosting attempt failed: ${ error.getMessage }")
+								debugLog(s"Hosting attempt failed: ${ error.getMessage }\n$debugStatusStr")
 							}
 							
 							// Makes sure the existing processes are killed before attempting restart
@@ -834,7 +871,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 							stopHosting()
 							
 							Delay.future(10.seconds) {
-								debugLog("Attempting hosting again")
+								debugLog(s"Attempting hosting again\n$debugStatusStr")
 								loopedFlag.set()
 								tryHost(ssh, service, startupCommand, exposedClientView, resultPromise,
 									shutdownProgressPromise, instancePointer,
@@ -881,7 +918,10 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 	private def stopSystemProcess(process: AsyncSystemProcess, processName: => String) =
 		process.future.currentResult match {
 			// Case: Process already failed => Logs why
-			case Some(Failure(error)) => log(error, s"$processName had failed")
+			case Some(Failure(error)) =>
+				log(error, s"$processName had failed")
+				debugLog(debugStatusStr)
+				
 			// Case: Process is running => Kills it
 			case None => process.kill()
 			// Case: Process successfully finished already => Debug logs
@@ -1012,6 +1052,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 			.onComplete { result =>
 				result.failure.foreach { error =>
 					log(error, "Unexpected failure while attempting to connect to the service")
+					debugLog(debugStatusStr)
 					resultPromise.tryFailure(error)
 				}
 			}
@@ -1048,6 +1089,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 							tryCompletePromiseWhenServiceIsReady(service, resultPromise, completionView)
 						}
 					else {
+						debugLog(s"Couldn't connect to the service\n$debugStatusStr")
 						resultPromise.trySuccess(Failure(new IllegalStateException("Service couldn't be connected to")))
 						Future.unit
 					}
