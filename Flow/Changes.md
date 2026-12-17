@@ -107,6 +107,7 @@
 - Added `+`, `-` and negation support to **Value**
   - Additional support may be added by registering new implementations to **ValueOperator**
 - **TwoThreadBuffer** now supports timeouts both when reading and writing data
+- Added **ExistsFlag** and `.mapToFlag(...)` to **Changing**, which constructs one
 - Parallel mapping now supports custom builders
 - Added approximate equality functions for **Instant**s
 - Added **DividingIterator**, **WithoutIndexIterator**, **AppendIfDistinctIterator** and **DropCommonPrefixIterator**
@@ -244,6 +245,9 @@
 - Rewrote `StdIn.selectFrom(...)` variants
 - **BasicValueCaster**'s to **Duration** conversion now supports model property `"amount"` 
   as an alternative for `"value"`
+- **Changing**'s `emptyFlag` and `nonEmptyFlag` (extended) now use **ExistsFlag** instead of `.lightMap(...)`
+- **Changing**'s `.addListenerAndSimulateEvent(...)` now locks the pointer during this operation 
+  (if locking is supported by the subclass)
 - Moved try-mapping functions from **Iterable** to **IterableOnce**
 - Refactored **KeptOpenWriter** using **ClosesAfterIdle**
 - Rewrote **StringFrom** to no longer depend on **Source** (except for the `.take(Int)` implementation)

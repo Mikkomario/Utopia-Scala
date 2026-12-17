@@ -6,7 +6,7 @@ import utopia.flow.event.model.Destiny.{MaySeal, Sealed}
 import utopia.flow.event.model.{AfterEffect, ChangeEvent, Destiny}
 import utopia.flow.operator.Identity
 import utopia.flow.util.logging.Logger
-import utopia.flow.view.immutable.eventful.{AlwaysTrue, Fixed}
+import utopia.flow.view.immutable.eventful.{AlwaysTrue, ExistsFlag, Fixed}
 import utopia.flow.view.mutable.MaybeAssignable
 import utopia.flow.view.mutable.async.Volatile
 import utopia.flow.view.template.MaybeSet
@@ -54,7 +54,7 @@ object AssignableOnce
 		
 		override lazy val readOnly: Changing[Option[A]] = if (valueP.isSet) this else ChangingWrapper(this)
 		
-		override lazy val setFlag: Flag = if (valueP.isSet) AlwaysTrue else lightMap { _.isDefined }
+		override lazy val setFlag: Flag = if (valueP.isSet) AlwaysTrue else ExistsFlag(this) { _.isDefined }
 		override lazy val future = findMapFuture(Identity)
 		
 		

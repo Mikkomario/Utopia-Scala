@@ -90,16 +90,16 @@ class LogReviewCommands(implicit log: Logger)
 	 * A pointer that contains the IDs of the notifications that may be closed
 	 */
 	private val queuedNotificationIdsP = Pointer.eventful(IntSet.empty)
-	private val mayCloseNotificationsFlag: Flag = queuedNotificationIdsP.lightMap { _.nonEmpty }
+	private val mayCloseNotificationsFlag: Flag = queuedNotificationIdsP.nonEmptyFlag
 	
 	private val queuedCommentsP = Pointer.eventful.emptySeq[Comment]
-	private val hasQueuedCommentsFlag: Flag = queuedCommentsP.lightMap { _.nonEmpty }
+	private val hasQueuedCommentsFlag: Flag = queuedCommentsP.nonEmptyFlag
 	
 	private val hasMoreVariantsFlag: Flag = queuedVariantsP
-		.map { case (variants, nextIndex) => variants.hasSize > nextIndex }
-	private val hasQueuedErrorFlag: Flag = queuedErrorIdP.lightMap { _.isDefined }
+		.mapToFlag { case (variants, nextIndex) => variants.hasSize > nextIndex }
+	private val hasQueuedErrorFlag: Flag = queuedErrorIdP.nonEmptyFlag
 	private val hasMoreIssuesOrOccurrencesFlag: Flag = moreP
-		.map { case (data, nextIndex) => data.size > nextIndex }
+		.mapToFlag { case (data, nextIndex) => data.size > nextIndex }
 	
 	/**
 	 * A console command for summarizing active and recent issues.

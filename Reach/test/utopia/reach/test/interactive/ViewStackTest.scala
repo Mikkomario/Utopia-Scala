@@ -40,7 +40,7 @@ object ViewStackTest extends App
 				// 1-9 Labels
 				(1 to 9).map { i =>
 					labelFactories.next().apply(i.toString.noLanguage.skipLocalization) ->
-						(numberPointer.lightMap { _ >= i }: Flag)
+						numberPointer.mapToFlag { _ >= i }
 				}.toVector
 			}
 		}

@@ -100,7 +100,7 @@ case class DropDownFactory(hierarchy: ComponentHierarchy, context: VariableTextC
 	             windowContext: ReachWindowContext, equals: EqualsFunction[A] = EqualsFunction.default) =
 	{
 		// Prepares the settings & properties
-		val emptyFlag: Flag = valuePointer.lightMap { _.isEmpty }
+		val emptyFlag: Flag = valuePointer.emptyFlag
 		val appliedPromptPointer = promptPointer.notFixedWhere { _.isEmpty } match {
 			case Some(pointer) =>
 				pointer.mergeWith(emptyFlag) { (prompt, isEmpty) => if (isEmpty) prompt else LocalizedString.empty }

@@ -70,7 +70,7 @@ abstract class Process(protected val waitLock: AnyRef = new AnyRef,
 	  * A flag that contains true when this process has been requested to stop.
 	  * Does not necessarily mean that this process has already stopped.
 	  */
-	val brokenFlag: Flag = _statePointer.lightMap { _.isBroken }
+	val brokenFlag: Flag = _statePointer.mapToFlag { _.isBroken }
 	
 	private val completionFuturePointer = Lazy.resettable.volatile { _statePointer.futureWhere { _.isFinal } }
 	private val _shutdownFlag = VolatileFlag()

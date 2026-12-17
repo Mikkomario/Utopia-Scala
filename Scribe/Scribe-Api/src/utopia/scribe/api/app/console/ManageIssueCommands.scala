@@ -251,8 +251,8 @@ class ManageIssueCommands(openIssueP: Changing[Option[Int]])(implicit log: Logge
 	/**
 	 * A pointer that contains the currently available console commands
 	 */
-	val pointer = openIssueP.lightMap { _.isDefined }
-		.lightMap { if (_) staticCommands ++ conditionalCommands else staticCommands }
+	val pointer = openIssueP.nonEmptyFlag.switch(
+		falseState = staticCommands, trueState = staticCommands ++ conditionalCommands)
 	
 	
 	// COMPUTED --------------------------------

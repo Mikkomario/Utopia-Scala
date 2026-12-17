@@ -123,7 +123,7 @@ class MutableStack[C <: ReachComponent](override val hierarchy: ComponentHierarc
 	private var _margin = initialMargin
 	private var _cap = initialCap
 	
-	override lazy val visibleFlag: Flag = _componentsPointer.lightMap { _.nonEmpty }
+	override lazy val visibleFlag: Flag = _componentsPointer.nonEmptyFlag
 	override lazy val componentsPointer = _componentsPointer.readOnly
 	
 	

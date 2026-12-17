@@ -421,11 +421,11 @@ object Changing
 		/**
 		  * @return A flag that contains true while this pointer contains a non-empty value
 		  */
-		def nonEmptyFlag: Flag = wrapped.lightMap { !_isEmpty(_) }
+		def nonEmptyFlag = !emptyFlag
 		/**
 		  * @return A flag that contains true while this pointer contains an empty value
 		  */
-		def emptyFlag: Flag = wrapped.lightMap(_isEmpty)
+		def emptyFlag = ExistsFlag(wrapped)(_isEmpty)
 	}
 	
 	
@@ -723,13 +723,18 @@ trait Changing[+A] extends SynchronizedView[A]
 	                                        alwaysGenerateEvent: Boolean = false)
 	                                       (changeListener: => ChangeListener[B]): Unit =
 	{
-		val lazyNewListener = Lazy(changeListener)
-		// Performs the simulation
-		val simulationResult = simulateChangeEventFor(lazyNewListener.value, simulatedOldValue, alwaysGenerateEvent)
-		// Adds the listener, if appropriate (i.e. if the listener didn't detach itself during the simulation)
-		if (simulationResult.shouldContinueListening)
-			addListenerOfPriority(priority)(lazyNewListener.value)
-		
+		// Locks this pointer from changes during this operation
+		val simulationResult = viewLocked { value =>
+			val lazyNewListener = Lazy(changeListener)
+			// Performs the simulation
+			val simulationResult = _simulateChangeEventFor(value, lazyNewListener.value, simulatedOldValue,
+				alwaysGenerateEvent)
+			// Adds the listener, if appropriate (i.e. if the listener didn't detach itself during the simulation)
+			if (simulationResult.shouldContinueListening)
+				addListenerOfPriority(priority)(lazyNewListener.value)
+				
+			simulationResult
+		}
 		// Triggers the caused after-effects
 		Changing.handleEffects(simulationResult.afterEffects)
 	}
@@ -1074,6 +1079,13 @@ trait Changing[+A] extends SynchronizedView[A]
 	  */
 	def lightMap[B](f: A => B): Changing[B] =
 		diverge { OptimizedMirror(this, disableCaching = true)(f) } { f(value) }
+	/**
+	 * Maps this pointer's value to a flag
+	 * @param f A function that accepts this pointer's value and yields either true or false.
+	 *          Expected to be cheap to compute. For expensive functions, use [[map]] instead.
+	 * @return A flag that contains true for values for which 'f' yielded true.
+	 */
+	def mapToFlag(f: A => Boolean): Flag = ExistsFlag(this)(f)
 	/**
 	  * Creates a new mapped view into this changing pointer.
 	  * The mapping / viewing will be terminated once the specified condition is met.
@@ -1723,12 +1735,15 @@ trait Changing[+A] extends SynchronizedView[A]
 	  * @param alwaysGenerateEvent Whether to simulate a change event even when
 	 *                            'simulatedOldValue' matches the current value.
 	 * @tparam B Type of the simulated value / listener
-	  * @return Whether the listener should be informed of future change events
+	  * @return The listener's response to the generated change event, or Continue.
+	 *         Determines whether the listener should be informed of future change events.
 	  */
 	protected def simulateChangeEventFor[B >: A](listener: => ChangeListener[B], simulatedOldValue: B,
 	                                             alwaysGenerateEvent: Boolean) =
+		_simulateChangeEventFor[B](value, listener, simulatedOldValue, alwaysGenerateEvent)
+	private def _simulateChangeEventFor[B >: A](current: B, listener: => ChangeListener[B], simulatedOldValue: B,
+	                                            alwaysGenerateEvent: Boolean) =
 	{
-		val current = value
 		if (alwaysGenerateEvent || simulatedOldValue != current)
 			listener.onChangeEvent(ChangeEvent(simulatedOldValue, current))
 		else

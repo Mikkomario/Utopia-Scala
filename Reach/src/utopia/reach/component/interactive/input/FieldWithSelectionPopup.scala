@@ -710,7 +710,7 @@ class FieldWithSelectionPopup[A, C <: ReachComponent with Focusable, D <: ReachC
 										if (settings.noOptionsViewConstructor.isDefined)
 											AlwaysTrue
 										else
-											contentPointer.lightMap { _.nonEmpty }: Flag
+											contentPointer.mapToFlag { _.nonEmpty }
 									}
 									// Orders the components based on settings
 									val topAndBottomFactories = Pair.fill(factories.next())

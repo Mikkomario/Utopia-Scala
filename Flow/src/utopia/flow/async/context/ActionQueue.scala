@@ -452,7 +452,7 @@ object ActionQueue
 		private val lazyQueueSizeP = Lazy.volatile { queue.readOnly.map { _.size } }
 		// Uses the queue size -pointer, if it has been initialized
 		override lazy val notPendingFlag: Flag = lazyQueueSizeP.current match {
-			case Some(sizeP) => sizeP.lightMap { _ == 0 }: Flag
+			case Some(sizeP) => sizeP.mapToFlag { _ == 0 }
 			case None => queue.emptyFlag
 		}
 		override lazy val pendingFlag: Flag = !notPendingFlag

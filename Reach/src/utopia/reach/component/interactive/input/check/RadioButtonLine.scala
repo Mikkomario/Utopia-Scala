@@ -80,9 +80,7 @@ case class ContextualRadioButtonLineFactory(hierarchy: ComponentHierarchy, conte
 			.withCustomDrawers(customDrawers).withoutMargin
 			.build(Mixed) { factories =>
 				val radioButton = factories(RadioButton).withoutCustomDrawers.apply(selectedValuePointer, value)
-				val label = factories(ViewTextLabel)
-					.withHintFlag(settings.enabledFlag.lightMap { !_ })
-					.text(labelText)
+				val label = factories(ViewTextLabel).withHintFlag(!settings.enabledFlag).text(labelText)
 				// Clicking the label triggers the button
 				label.addMouseButtonListener(MouseButtonStateListener.leftPressed.over { label.bounds } { _ =>
 					radioButton.select()

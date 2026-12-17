@@ -864,7 +864,7 @@ class Field[C <: ReachComponent with Focusable](override val hierarchy: Componen
 			.withSettings(settings.imageSettings).mapInsets { _ - noMarginSide }
 			.iconPointer(pointer)
 	private def makeOpenViewImageLabel(pointer: Changing[SingleColorIcon], noMarginSide: Direction2D) =
-		Open { makeViewImageLabel(_, pointer, noMarginSide) }.withResult[Flag](pointer.lightMap { _.nonEmpty })
+		Open { makeViewImageLabel(_, pointer, noMarginSide) }.withResult[Flag](pointer.mapToFlag { _.nonEmpty })
 	
 	// Assumes that the name-pointer is not always empty
 	private def makeContentAndNameArea(fieldNamePointer: Changing[LocalizedString]) = {
@@ -875,7 +875,7 @@ class Field[C <: ReachComponent with Focusable](override val hierarchy: Componen
 				//      A. it is available AND B. The edit label has focus
 				//      OR C. The edit label is not empty
 				val nameShouldBeSeparateFlag = focusFlag || !emptyFlag
-				val nameVisibleFlag = nameShouldBeSeparateFlag && fieldNamePointer.lightMap { _.nonEmpty }
+				val nameVisibleFlag = nameShouldBeSeparateFlag && fieldNamePointer.mapToFlag { _.nonEmpty }
 				// When applying a custom background color, also needs a custom highlight & hint color
 				val nameLabelContext = customInnerBaseContext match {
 					case Some(base) =>

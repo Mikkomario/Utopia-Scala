@@ -726,7 +726,7 @@ class TextField[A](override val hierarchy: ComponentHierarchy, context: Variable
 	/**
 	 * A flag that contains true while this field is empty
 	 */
-	lazy val emptyFlag = textPointer.lightMap { _.isEmpty }
+	lazy val emptyFlag = textPointer.mapToFlag { _.isEmpty }
 	
 	private val _valueP = settings.resultFilter match {
 		case Some(filter) => textPointer.map { text => parseResult(filter.filter(text)) }

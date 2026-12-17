@@ -108,11 +108,11 @@ class MappingFunnel[-A, +B](capacity: Double, ordered: Boolean, prioritizeLarger
 	 * @return A flag that contains true while there are actions waiting to be started
 	 */
 	lazy val pendingFlag: Flag = lazyQueueSizeP.current match {
-		case Some(sizeP) => sizeP.lightMap { _ > 0 }
+		case Some(sizeP) => sizeP.mapToFlag { _ > 0 }
 		case None =>
 			lazyQueueP.current match {
 				case Some(queueP) => queueP.nonEmptyFlag
-				case None => queueAndCapacityP.lightMap { _._1.nonEmpty }
+				case None => queueAndCapacityP.mapToFlag { _._1.nonEmpty }
 			}
 	}
 	/**
@@ -127,8 +127,8 @@ class MappingFunnel[-A, +B](capacity: Double, ordered: Boolean, prioritizeLarger
 	 * @return A flag that contains true while this queue is empty
 	 */
 	lazy val emptyFlag: Flag = lazyUsedCapacityP.current match {
-		case Some(capacityP) => capacityP.lightMap { _ <= 0 }
-		case None => queueAndCapacityP.lightMap { _._2 <= 0 }
+		case Some(capacityP) => capacityP.mapToFlag { _ <= 0 }
+		case None => queueAndCapacityP.mapToFlag { _._2 <= 0 }
 	}
 	
 	

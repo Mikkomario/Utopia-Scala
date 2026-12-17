@@ -586,7 +586,7 @@ class FieldWithPopup[C <: ReachComponent with Focusable](override val hierarchy:
 	 * Contains None in situations where no pop-up window has been initialized / is available.
 	 */
 	lazy val popupPointer = popupP.readOnly
-	private val hasPopupFlag: Flag = popupP.lightMap { _.isDefined }
+	private val hasPopupFlag: Flag = popupP.mapToFlag { _.isDefined }
 	/**
 	  * A pointer which shows whether a pop-up is being displayed
 	  */

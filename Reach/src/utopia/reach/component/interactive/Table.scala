@@ -491,7 +491,7 @@ class Table[A](override val hierarchy: ComponentHierarchy, context: VariableText
 				Lazy.initialized(AlwaysFalse)
 			// Case: Selection is or may become enabled
 			else
-				Lazy[Flag] { selectedIndexPointer.lightMap { _.contains(index) } }
+				Lazy[Flag] { selectedIndexPointer.mapToFlag { _.contains(index) } }
 		}
 		viewFromColumnGroups(rowF) { _.actualize(_, valueP, lazySelectedFlag) }._1
 	}

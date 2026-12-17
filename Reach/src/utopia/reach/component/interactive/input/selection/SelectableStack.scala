@@ -495,7 +495,7 @@ class SelectableStack[A, N <: VariableColorContextLike[N, _]](override val hiera
 	/**
 	 * A flag that contains true while a value is selected
 	 */
-	lazy val selectedFlag: Flag = valuePointer.lightMap { _.isDefined }
+	lazy val selectedFlag: Flag = valuePointer.nonEmptyFlag
 	/**
 	 * A flag that contains true while a value is yet to be selected
 	 */
@@ -525,7 +525,7 @@ class SelectableStack[A, N <: VariableColorContextLike[N, _]](override val hiera
 			{
 				// Case: Selected item background is different from normal => Creates a custom background color -pointer
 				case Some(bgP) =>
-					val selectedFlag: Flag = selectedIndexP.lightMap { _.contains(index) }
+					val selectedFlag: Flag = selectedIndexP.mapToFlag { _.contains(index) }
 					val modifiedFactory = factory.mapContext { _.mapBackgroundPointer { original =>
 						selectedFlag.flatMap { if (_) bgP else original }
 					} }
@@ -534,7 +534,7 @@ class SelectableStack[A, N <: VariableColorContextLike[N, _]](override val hiera
 				
 				// Case: Selected components have the same background
 				case None =>
-					LazilyInitializedChanging { selectedIndexP.lightMap { _.contains(index) } } -> factory
+					LazilyInitializedChanging { selectedIndexP.mapToFlag { _.contains(index) } } -> factory
 			}
 			makeView(correctBgFactory, pointer, selectedFlag, index)
 		}
@@ -729,7 +729,7 @@ class SelectableStack[A, N <: VariableColorContextLike[N, _]](override val hiera
 		/**
 		 * Contains true while the mouse is hovering over this component
 		 */
-		lazy val hoverFlag: Flag = relativeMouseLocationP.lightMap { _.isDefined }
+		lazy val hoverFlag: Flag = relativeMouseLocationP.nonEmptyFlag
 		
 		/**
 		 * Contains the area of the component being hovered over
