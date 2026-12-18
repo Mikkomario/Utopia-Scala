@@ -18,7 +18,7 @@
 - Added handling for special (buggy) cases, where **ReplaceHandler** can't access the referenced items
 - **AccessGrouped** now extends **TargetingGrouped**, as intended
 ### New features
-- Added **DbConfig** interface for setting up DB access and persisting access settings between sessions
+- Added **DbConfig**, **SystemdDbAuth** and **SetupDbAccess** interfaces for setting up DB access
 - Added **DbValue** trait
 - Added **CanCopyData** trait that's used in **Vault Coder** -generated classes
 ### New methods
