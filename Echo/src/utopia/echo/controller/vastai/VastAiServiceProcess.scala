@@ -52,10 +52,9 @@ object VastAiServiceProcess
 {
 	// ATTRIBUTES   -------------------
 	
-	private val unsupportedStatuses = Set(
-		"docker_build() error writing dockerfile",
-		"Error: GPU error, unable to start instance.",
-		"Error response")
+	private val unsupportedStatuses = Vector(
+		"docker_build() error writing dockerfile", "Error: GPU error, unable to start instance.",
+		"Error response from daemon:", "Error response")
 	
 	/**
 	 * Lists the currently taken machine IDs
@@ -522,7 +521,7 @@ abstract class VastAiServiceProcess[Service, Client, R](selectOffer: SelectOffer
 						stateP.update { _.atInstanceState(e.newValue) }
 						// If the instance goes offline or disconnects, stops this process immediately
 						val status = e.newValue.status
-						if (status.actual.value == Disconnected || unsupportedStatuses.contains(status.message)) {
+						if (status.actual.value == Disconnected || unsupportedStatuses.exists(status.message.contains)) {
 							debugLog(s"Status became $status => Starts the termination process")
 							stop()
 						}
