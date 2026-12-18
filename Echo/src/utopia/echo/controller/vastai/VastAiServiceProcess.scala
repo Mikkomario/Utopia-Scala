@@ -54,7 +54,7 @@ object VastAiServiceProcess
 	
 	private val unsupportedStatuses = Vector(
 		"docker_build() error writing dockerfile", "Error: GPU error, unable to start instance.",
-		"Error response from daemon:", "Error response")
+		"Error response from daemon:", "unresolvable CDI devices", "Error response")
 	
 	/**
 	 * Lists the currently taken machine IDs
