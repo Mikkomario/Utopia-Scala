@@ -2,6 +2,7 @@
 
 ## v1.3.5 (in development)
 ### New features
+- Added **ApiServlet** that facilitates API setup and teardown when using **ApiRoot**.
 - Added **ServiceUnavailableLogic** to use as a placeholder **ServletLogic** implementation.
 ### Other changes
 - Built with Scala v2.13.18 and JDK 21
