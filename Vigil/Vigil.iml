@@ -6,7 +6,7 @@
       <sourceFolder url="file://$MODULE_DIR$/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/data/coder-build" />
     </content>
-    <orderEntry type="jdk" jdkName="1.8 (3)" jdkType="JavaSDK" />
+    <orderEntry type="inheritedJdk" />
     <orderEntry type="library" name="scala-sdk-2.13.18" level="application" />
     <orderEntry type="module" module-name="Flow" />
     <orderEntry type="module" module-name="Vault-Disconnected" />
