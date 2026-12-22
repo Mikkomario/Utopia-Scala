@@ -19,6 +19,7 @@
 - **AccessGrouped** now extends **TargetingGrouped**, as intended
 ### New features
 - Added **DbConfig**, **SystemdDbAuth** and **SetupDbAccess** interfaces for setting up DB access
+- Added **SetupDbStructure** for setting up database structure from SQL files
 - Added **DbValue** trait
 - Added **CanCopyData** trait that's used in **Vault Coder** -generated classes
 ### New methods
