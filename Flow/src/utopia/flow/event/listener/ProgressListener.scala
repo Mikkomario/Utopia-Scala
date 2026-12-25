@@ -42,7 +42,6 @@ object ProgressListener
 
 /**
  * Common trait for items that are interested in receiving progress events
- *
  * @tparam A Type of listened process values
  * @author Mikko Hilpinen
  * @since 07.05.2024, v2.4

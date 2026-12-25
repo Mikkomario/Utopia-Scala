@@ -537,6 +537,12 @@ class VastAiVllmChatExecutor(selectOffer: SelectOffer, modelVramRequirements: Ll
 	 */
 	def usable = usableProcessorsP.value.exists { _.usable }
 	/**
+	 * @return A future that resolves once there's at least one Vast AI instance ready to process incoming requests
+	 */
+	def usableFuture = usableProcessorsP.findMapFuture { processors =>
+		if (processors.exists { _.usable }) Some(()) else None
+	}
+	/**
 	 * @return Number of currently usable Vast AI instances / vLLM APIs
 	 */
 	def usableProcessorsCount = usableProcessorsP.value.count { _.usable }
